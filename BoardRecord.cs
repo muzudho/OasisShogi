@@ -144,6 +144,7 @@ internal sealed record GameResult(string Code)
         "black-win" => "先手の勝ち",
         "white-win" => "後手の勝ち",
         "repetition" => "千日手",
+        "move-limit" => "引き分け（512手）",
         "black-illegal-loss" => "先手の反則負け",
         "white-illegal-loss" => "後手の反則負け",
         "error" => "何らかのエラー",

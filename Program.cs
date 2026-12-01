@@ -2,6 +2,36 @@ using System.Text.Json;
 
 try
 {
+    if (args is ["--random-usi"])
+    {
+        UsiMatch.RandomEngine();
+        return 0;
+    }
+    if (args is ["--engine-match", var blackEngine, var whiteEngine, .. var matchOptions])
+    {
+        if (matchOptions.Length > 1 || matchOptions.Length == 1 && matchOptions[0] != "--headless")
+            throw new FormatException("Expected --engine-match <black executable|random> <white executable|random> [--headless].");
+        if (matchOptions.Length == 1)
+        {
+            var completed = UsiMatch.Run(blackEngine, whiteEngine).GetAwaiter().GetResult();
+            return completed.Result?.Code == "error" ? 1 : 0;
+        }
+        using var cancellation = new CancellationTokenSource();
+        using var matchGame = new ShogiBoardGame(BoardRecord.Create(null, []) with
+        {
+            BlackPlayer = new("先手エンジン（起動待ち）"), WhitePlayer = new("後手エンジン（起動待ち）"),
+        });
+        var task = Task.Run(() => UsiMatch.Run(blackEngine, whiteEngine, matchGame.ShowRecord,
+            cancellation.Token, moveDelayMilliseconds: 150));
+        try { matchGame.Run(); }
+        finally
+        {
+            cancellation.Cancel();
+            try { task.GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { }
+        }
+        return 0;
+    }
     string? blackName = null, whiteName = null;
     GameResult? result = null;
     while (args.Length > 0 && args[0] is "--players" or "--result")

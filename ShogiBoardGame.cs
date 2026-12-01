@@ -11,18 +11,20 @@ using Drawing = System.Drawing;
 
 internal sealed class ShogiBoardGame : Game
 {
-    private static readonly string[] ThemeNames = ["木のぬくもり", "夜景ガラス", "空と雲"];
+    private static readonly string[] ThemeNames = ["木のぬくもり", "夜景ガラス", "空と雲", "石造りの城", "大海原", "お花畑"];
     private int theme = Random.Shared.Next(ThemeNames.Length);
     private Rectangle themeButton;
-    private Color Background => theme switch { 1 => new(9, 15, 38), 2 => new(92, 155, 198), _ => new(25, 32, 30) };
-    private Color BoardColor => theme switch { 1 => new(30, 66, 89), 2 => new(207, 231, 237), _ => new(224, 182, 118) };
+    private Color Background => theme switch { 1 => new(9, 15, 38), 2 => new(92, 155, 198), 3 => new(43, 47, 60), 4 => new(22, 114, 160), 5 => new(114, 164, 107), _ => new(25, 32, 30) };
+    private Color BoardColor => theme switch { 1 => new(30, 66, 89), 2 => new(207, 231, 237), 3 => new(185, 185, 179), 4 => new(175, 223, 226), 5 => new(242, 222, 211), _ => new(224, 182, 118) };
     private Color GridColor => theme == 1 ? new(136, 220, 244) : Ink;
-    private Color PanelColor => theme switch { 1 => new(19, 36, 61), 2 => new(37, 78, 109), _ => new(49, 65, 57) };
-    private Color StandColor => theme switch { 1 => new(84, 150, 175), 2 => new(185, 217, 231), _ => new(199, 157, 98) };
+    private Color PanelColor => theme switch { 1 => new(19, 36, 61), 2 => new(37, 78, 109), 3 => new(53, 52, 65), 4 => new(16, 66, 93), 5 => new(55, 83, 54), _ => new(49, 65, 57) };
+    private Color StandColor => theme switch { 1 => new(84, 150, 175), 2 => new(185, 217, 231), 3 => new(164, 166, 162), 4 => new(142, 202, 213), 5 => new(228, 201, 188), _ => new(199, 157, 98) };
     private static readonly Color Ink = new(44, 34, 25);
     private static readonly Color Paper = new(251, 233, 200);
     private static readonly Color Accent = new(246, 192, 112);
-    private readonly BoardRecord record;
+    private BoardRecord record;
+    private readonly System.Collections.Concurrent.ConcurrentQueue<BoardRecord> pendingRecords = new();
+    public void ShowRecord(BoardRecord value) => pendingRecords.Enqueue(value);
     private readonly Action? ready;
     private readonly Dictionary<(string Text, int Size), Texture2D> labels = new();
     private readonly Dictionary<(string Text, int Width), string> fittedNames = new();
@@ -74,6 +76,12 @@ internal sealed class ShogiBoardGame : Game
 
     protected override void Update(GameTime time)
     {
+        while (pendingRecords.TryDequeue(out var updated))
+        {
+            var follow = frame == record.Frames.Count - 1;
+            record = updated;
+            if (follow) frame = record.Frames.Count - 1;
+        }
         var mouse = Mouse.GetState();
         if (IsActive && mouse.LeftButton == ButtonState.Pressed && previousClick == ButtonState.Released)
         {
@@ -198,6 +206,11 @@ internal sealed class ShogiBoardGame : Game
     private void DrawScenery(int width, int height)
     {
         if (theme == 0) return;
+        if (theme >= 3)
+        {
+            DrawExtraScenery(width, height);
+            return;
+        }
         var horizon = theme == 1 ? new Color(52, 39, 81) : new Color(189, 222, 238);
         for (var y = 0; y < height; y += 4)
             Fill(new(0, y, width, 4), Color.Lerp(Background, horizon, y / (float)height));
@@ -225,6 +238,45 @@ internal sealed class ShogiBoardGame : Game
                 if ((i + row * 3 + column * 7) % 5 < 2)
                     Fill(new(x + 6 + column * 9, roof + 10 + row * 15, 3, 5),
                         (i + column) % 2 == 0 ? new Color(235, 188, 111) : new Color(95, 192, 225));
+        }
+    }
+
+    private void DrawExtraScenery(int width, int height)
+    {
+        if (theme == 3)
+        {
+            Fill(new(0, height / 3, width, height), new(75, 78, 87));
+            for (var y = height / 3; y < height; y += 35)
+            for (var x = -45; x < width; x += 90)
+                Fill(new(x + (y / 35 % 2) * 45, y, 86, 31), new Color(96, 98, 105));
+            foreach (var x in new[] { 20, width - 130 })
+            {
+                Fill(new(x, height / 4, 110, height), new(120, 121, 126));
+                for (var i = 0; i < 4; i++) Fill(new(x + i * 30, height / 4 - 30, 20, 35), new(140, 140, 143));
+                Fill(new(x + 42, height / 4 + 55, 25, 65), new(32, 37, 48));
+            }
+        }
+        else if (theme == 4)
+        {
+            Fill(new(0, 0, width, height / 2), new(96, 174, 206));
+            for (var y = height / 2; y < height; y += 5)
+                Fill(new(0, y, width, 5), Color.Lerp(new(47, 158, 183), new(13, 59, 111), (y - height / 2f) / (height / 2f)));
+            for (var i = 0; i < 130; i++)
+                Fill(new((i * 137) % width, height / 2 + (i * 73) % Math.Max(1, height / 2), 18 + i % 6 * 12, 2), new Color(183, 235, 238) * 0.4f);
+        }
+        else
+        {
+            Fill(new(0, 0, width, height / 2), new(155, 199, 212));
+            for (var i = 0; i < 180; i++)
+            {
+                var x = (i * 137 + 31) % width;
+                var y = height / 2 + (i * 79) % Math.Max(1, height / 2);
+                Fill(new(x, y, 2, 15), new(50, 112, 61));
+                var petal = (i % 3) switch { 0 => new Color(255, 190, 213), 1 => new Color(246, 224, 122), _ => new Color(224, 212, 255) };
+                Fill(new(x - 5, y - 2, 12, 5), petal);
+                Fill(new(x - 2, y - 5, 5, 12), petal);
+                Fill(new(x - 1, y - 1, 3, 3), new(245, 172, 54));
+            }
         }
     }
 
