@@ -18,6 +18,8 @@ TestResults/
 /docs-internal/owner-*/
 
 # Local secrets and credentials
+*.local.json
+/config/private/
 .env
 .env.*
 !.env.example

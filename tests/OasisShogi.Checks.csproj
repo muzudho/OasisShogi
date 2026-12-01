@@ -9,5 +9,8 @@
     <Compile Include="../BoardRecord.cs" Link="BoardRecord.cs" />
     <Compile Include="../ShogiRules.cs" Link="ShogiRules.cs" />
     <Compile Include="../UsiMatch.cs" Link="UsiMatch.cs" />
+    <Compile Include="../CsaConnection.cs" Link="CsaConnection.cs" />
+    <Compile Include="../CsaPosition.cs" Link="CsaPosition.cs" />
+    <Compile Include="../CsaRemoteMatch.cs" Link="CsaRemoteMatch.cs" />
   </ItemGroup>
 </Project>

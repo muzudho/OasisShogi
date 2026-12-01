@@ -11,14 +11,15 @@ using Drawing = System.Drawing;
 
 internal sealed class ShogiBoardGame : Game
 {
-    private static readonly string[] ThemeNames = ["木のぬくもり", "夜景ガラス", "空と雲", "石造りの城", "大海原", "お花畑"];
+    private static readonly string[] ThemeNames = ["木のぬくもり", "夜景ガラス", "空と雲", "石造りの城", "大海原", "お花畑", "ジャングル", "雨", "流氷"];
     private int theme = Random.Shared.Next(ThemeNames.Length);
     private Rectangle themeButton;
-    private Color Background => theme switch { 1 => new(9, 15, 38), 2 => new(92, 155, 198), 3 => new(43, 47, 60), 4 => new(22, 114, 160), 5 => new(114, 164, 107), _ => new(25, 32, 30) };
-    private Color BoardColor => theme switch { 1 => new(30, 66, 89), 2 => new(207, 231, 237), 3 => new(185, 185, 179), 4 => new(175, 223, 226), 5 => new(242, 222, 211), _ => new(224, 182, 118) };
+    private Color Background => theme switch { 1 => new(9, 15, 38), 2 => new(92, 155, 198), 3 => new(43, 47, 60), 4 => new(22, 114, 160), 5 => new(114, 164, 107), 6 => new(19, 58, 39), 7 => new(47, 64, 85), 8 => new(84, 146, 173), _ => new(25, 32, 30) };
+    private Color BoardColor => theme switch { 1 => new(30, 66, 89), 2 => new(207, 231, 237), 3 => new(185, 185, 179), 4 => new(175, 223, 226), 5 => new(242, 222, 211), 6 => new(177, 195, 138), 7 => new(179, 198, 209), 8 => new(224, 242, 247), _ => new(224, 182, 118) };
     private Color GridColor => theme == 1 ? new(136, 220, 244) : Ink;
-    private Color PanelColor => theme switch { 1 => new(19, 36, 61), 2 => new(37, 78, 109), 3 => new(53, 52, 65), 4 => new(16, 66, 93), 5 => new(55, 83, 54), _ => new(49, 65, 57) };
-    private Color StandColor => theme switch { 1 => new(84, 150, 175), 2 => new(185, 217, 231), 3 => new(164, 166, 162), 4 => new(142, 202, 213), 5 => new(228, 201, 188), _ => new(199, 157, 98) };
+    private Color CoordinateColor => theme is 2 or 4 or 5 or 8 ? new(28, 57, 72) : Paper;
+    private Color PanelColor => theme switch { 1 => new(19, 36, 61), 2 => new(37, 78, 109), 3 => new(53, 52, 65), 4 => new(16, 66, 93), 5 => new(55, 83, 54), 6 => new(27, 61, 40), 7 => new(36, 51, 72), 8 => new(39, 75, 97), _ => new(49, 65, 57) };
+    private Color StandColor => theme switch { 1 => new(84, 150, 175), 2 => new(185, 217, 231), 3 => new(164, 166, 162), 4 => new(142, 202, 213), 5 => new(228, 201, 188), 6 => new(149, 173, 115), 7 => new(152, 177, 192), 8 => new(196, 226, 238), _ => new(199, 157, 98) };
     private static readonly Color Ink = new(44, 34, 25);
     private static readonly Color Paper = new(251, 233, 200);
     private static readonly Color Accent = new(246, 192, 112);
@@ -156,8 +157,8 @@ internal sealed class ShogiBoardGame : Game
             Fill(new(left + index * cell, top, 1, edge), GridColor);
             Fill(new(left, top + index * cell, edge, 1), GridColor);
             if (index == 9) continue;
-            Write((9 - index).ToString(), new(left + index * cell + cell / 2, top - 21), 13, Paper);
-            Write("一二三四五六七八九"[index].ToString(), new(left + edge + 21, top + index * cell + cell / 2), 13, Paper);
+            Write((9 - index).ToString(), new(left + index * cell + cell / 2, top - 21), 13, CoordinateColor);
+            Write("一二三四五六七八九"[index].ToString(), new(left + edge + 21, top + index * cell + cell / 2), 13, CoordinateColor);
         }
         for (var index = 0; index < board.Pieces.Length; index++)
         {
@@ -243,7 +244,11 @@ internal sealed class ShogiBoardGame : Game
 
     private void DrawExtraScenery(int width, int height)
     {
-        if (theme == 3)
+        if (theme >= 6)
+        {
+            DrawNatureScenery(width, height);
+        }
+        else if (theme == 3)
         {
             Fill(new(0, height / 3, width, height), new(75, 78, 87));
             for (var y = height / 3; y < height; y += 35)
@@ -276,6 +281,57 @@ internal sealed class ShogiBoardGame : Game
                 Fill(new(x - 5, y - 2, 12, 5), petal);
                 Fill(new(x - 2, y - 5, 5, 12), petal);
                 Fill(new(x - 1, y - 1, 3, 3), new(245, 172, 54));
+            }
+        }
+    }
+
+    private void DrawNatureScenery(int width, int height)
+    {
+        if (theme == 6)
+        {
+            for (var i = 0; i < 18; i++)
+            {
+                var x = (i * 181) % width;
+                Fill(new(x, 0, 14 + i % 4 * 7, height), new Color(36, 69, 48));
+                for (var j = 0; j < 5; j++)
+                {
+                    var center = new Vector2(x + (j % 2 == 0 ? -26 : 36), 35 + (i * 97 + j * 137) % height);
+                    batch.Draw(cloud, center, null, new Color(44 + j * 5, 106 + j * 9, 59),
+                        (j % 2 == 0 ? -0.5f : 0.5f), new(96, 40), new Vector2(0.7f, 0.6f), SpriteEffects.None, 0);
+                }
+                Fill(new((x + 65) % width, 0, 2, height / 2 + i * 13), new(78, 119, 56));
+            }
+        }
+        else if (theme == 7)
+        {
+            for (var y = 0; y < height; y += 6)
+                Fill(new(0, y, width, 6), Color.Lerp(Background, new Color(23, 38, 57), y / (float)height));
+            for (var i = 0; i < 160; i++)
+            {
+                var x = (i * 137 + 31) % width;
+                var y = (i * 83 + 19) % height;
+                batch.Draw(pixel, new Vector2(x, y), null, new Color(167, 202, 223) * 0.45f,
+                    0.2f, Vector2.Zero, new Vector2(1, 14 + i % 4 * 5), SpriteEffects.None, 0);
+                if (i % 6 == 0)
+                {
+                    Fill(new(x - 8, height - 20 - i % 55, 20, 1), new Color(138, 177, 204) * 0.4f);
+                    Fill(new(x - 4, height - 17 - i % 55, 12, 1), new Color(138, 177, 204) * 0.3f);
+                }
+            }
+        }
+        else
+        {
+            Fill(new(0, 0, width, height / 2), new(166, 205, 223));
+            for (var y = height / 2; y < height; y += 6)
+                Fill(new(0, y, width, 6), Color.Lerp(new Color(78, 151, 183), new Color(27, 69, 105), (y - height / 2f) / (height / 2f)));
+            for (var i = 0; i < 28; i++)
+            {
+                var x = (i * 173 + 31) % width - 40;
+                var y = height / 2 + (i * 97) % Math.Max(1, height / 2);
+                var size = 35 + i % 4 * 14;
+                Fill(new(x + 5, y + 6, size, 18), new(111, 179, 205));
+                Fill(new(x, y, size, 12), new(225, 244, 249));
+                Fill(new(x + 8, y - 5, Math.Max(1, size - 18), 5), new(244, 251, 253));
             }
         }
     }

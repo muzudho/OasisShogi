@@ -2,6 +2,28 @@ using System.Text.Json;
 
 try
 {
+    if (args is ["--csa-init", var localConfig])
+    {
+        CsaSettings.CreateLocal(localConfig);
+        return 0;
+    }
+    if (args is ["--csa-check", var checkConfig])
+    {
+        CsaConnection.Probe(CsaSettings.Load(checkConfig)).GetAwaiter().GetResult();
+        return 0;
+    }
+    if (args is ["--csa-play", var playConfig])
+    {
+        using var cancellation = new CancellationTokenSource();
+        ConsoleCancelEventHandler cancel = (_, input) => { input.Cancel = true; cancellation.Cancel(); };
+        Console.CancelKeyPress += cancel;
+        try
+        {
+            var completed = CsaRemoteMatch.Run(CsaSettings.Load(playConfig), cancellation: cancellation.Token).GetAwaiter().GetResult();
+            return completed.Result?.Code == "error" ? 1 : 0;
+        }
+        finally { Console.CancelKeyPress -= cancel; }
+    }
     if (args is ["--random-usi"])
     {
         UsiMatch.RandomEngine();
@@ -98,7 +120,8 @@ try
     }
     return 0;
 }
-catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException or JsonException)
+catch (Exception error) when (error is IOException or UnauthorizedAccessException or FormatException or JsonException or
+    System.Net.Sockets.SocketException or TimeoutException or OperationCanceledException)
 {
     Console.Error.WriteLine(error.Message);
     return 1;

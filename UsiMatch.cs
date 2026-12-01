@@ -88,8 +88,14 @@ internal sealed class UsiEngine : IAsyncDisposable
 
     public async Task<string> Think(IReadOnlyList<string> moves, CancellationToken cancellation)
     {
-        await Send("position startpos" + (moves.Count == 0 ? "" : " moves " + string.Join(' ', moves)));
-        await Send("go btime 0 wtime 0 byoyomi 100");
+        return await ThinkPosition("startpos" + (moves.Count == 0 ? "" : " moves " + string.Join(' ', moves)),
+            "btime 0 wtime 0 byoyomi 100", cancellation);
+    }
+
+    public async Task<string> ThinkPosition(string position, string time, CancellationToken cancellation)
+    {
+        await Send("position " + position);
+        await Send("go " + time);
         var response = await ReadUntil(line => line.StartsWith("bestmove ", StringComparison.Ordinal),
             TimeSpan.FromSeconds(120), cancellation);
         var words = response.Split(' ', StringSplitOptions.RemoveEmptyEntries);

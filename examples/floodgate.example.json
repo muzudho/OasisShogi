@@ -1,0 +1,9 @@
+{
+  "host": "wdoor.c.u-tokyo.ac.jp",
+  "port": 4081,
+  "username": "KifuwarabeMaple",
+  "password": "",
+  "engine": "random",
+  "connectTimeoutSeconds": 30,
+  "responseTimeoutSeconds": 120
+}

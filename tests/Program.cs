@@ -66,3 +66,4 @@ using (var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(
     Check(cancelled, "cancel an unresponsive engine and clean up processes");
 }
 Environment.SetEnvironmentVariable("OASIS_TEST_ENGINE_MODE", null);
+await CsaChecks.Run(Check);
