@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "requestId": "oasis-shogi-review-demo",
+  "gameId": "io.github.muzudho.kifuwarabego2026.games.shogi",
+  "roomTypeId": "review",
+  "playSpaceTypeId": {
+    "value": "io.github.muzudho.kifuwarabego2026.games.shogi"
+  },
+  "configuration": {
+    "mediaType": "application/json",
+    "schemaId": "io.github.muzudho.kifuwarabego2026.games.shogi.review-configuration.v1",
+    "content": "{\"version\":1,\"moves\":[\"7g7f\",\"3c3d\",\"2g2f\"]}"
+  },
+  "initialPosition": null,
+  "participants": []
+}
