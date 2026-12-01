@@ -1,5 +1,43 @@
+# .NET build and publish output
 bin/
 obj/
+artifacts/
+publish/
+TestResults/
+*.binlog
+
+# Local IDE settings and caches
 .vs/
+.idea/
 *.user
 *.suo
+*.userosscache
+*.sln.docstates
+
+# Personal notes (keep shared documentation trackable)
+/docs-internal/owner-*/
+
+# Local secrets and credentials
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+/.aws/
+*.pfx
+*.p12
+*.key
+
+# Runtime logs, crash dumps, and temporary files
+*.log
+*.dmp
+*.stackdump
+*.tmp
+*.temp
+*.bak
+*~
+
+# OS metadata
+.DS_Store
+Thumbs.db
+Desktop.ini

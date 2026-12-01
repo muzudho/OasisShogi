@@ -10,9 +10,12 @@ internal readonly record struct BoardPiece(char Symbol, bool Promoted)
     };
 }
 
-internal sealed record BoardFrame(BoardPiece[] Pieces, int? LastMove, bool BlackToPlay);
+internal sealed record BoardFrame(BoardPiece[] Pieces, int? LastMove, bool BlackToPlay,
+    IReadOnlyDictionary<char, int> Hands);
 internal sealed record BoardRecord(IReadOnlyList<BoardFrame> Frames)
 {
+    public PlayerDisplay BlackPlayer { get; init; } = new("先手プレイヤー");
+    public PlayerDisplay WhitePlayer { get; init; } = new("後手プレイヤー");
     private const string StartSfen = "lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1";
 
     public static BoardRecord Create(string? sfen, IReadOnlyList<string> moves)
@@ -21,19 +24,25 @@ internal sealed record BoardRecord(IReadOnlyList<BoardFrame> Frames)
         if (position.Length != 4 || position[1] is not ("b" or "w"))
             throw new FormatException("Expected the four fields of SFEN.");
         var board = ReadPlacement(position[0]);
+        var hands = ReadHands(position[2]);
         var black = position[1] == "b";
-        var frames = new List<BoardFrame> { new(board, null, black) };
+        var frames = new List<BoardFrame> { new(board, null, black, hands) };
         foreach (var move in moves)
         {
             if (string.IsNullOrWhiteSpace(move) || move.Length is not (4 or 5) || move.Length == 5 && move[4] != '+')
                 throw new FormatException("Invalid USI record move.");
             board = (BoardPiece[])board.Clone();
+            hands = new Dictionary<char, int>(hands);
             var to = ReadSquare(move[2], move[3]);
             if (move[1] == '*')
             {
                 if (move.Length != 4 || !"PLNSGBR".Contains(move[0]) || board[to].Symbol != '\0')
                     throw new FormatException($"Invalid drop: {move}");
                 board[to] = new(black ? move[0] : char.ToLowerInvariant(move[0]), false);
+                var symbol = board[to].Symbol;
+                if (hands.GetValueOrDefault(symbol) == 0)
+                    throw new FormatException($"No piece in hand for drop: {move}");
+                hands[symbol]--;
             }
             else
             {
@@ -46,11 +55,39 @@ internal sealed record BoardRecord(IReadOnlyList<BoardFrame> Frames)
                     throw new FormatException($"Invalid board update: {move}");
                 board[to] = move.Length == 5 ? piece with { Promoted = true } : piece;
                 board[from] = default;
+                if (target.Symbol != '\0')
+                {
+                    var captured = black ? char.ToUpperInvariant(target.Symbol) : char.ToLowerInvariant(target.Symbol);
+                    hands[captured] = hands.GetValueOrDefault(captured) + 1;
+                }
             }
             black = !black;
-            frames.Add(new(board, to, black));
+            frames.Add(new(board, to, black, hands));
         }
         return new(frames.AsReadOnly());
+    }
+
+    private static Dictionary<char, int> ReadHands(string field)
+    {
+        var hands = new Dictionary<char, int>();
+        if (field == "-") return hands;
+        var count = 0;
+        foreach (var symbol in field)
+        {
+            if (symbol is >= '0' and <= '9')
+            {
+                if (count == 0 && symbol == '0' || count > 100)
+                    throw new FormatException("Invalid SFEN hand count.");
+                count = count * 10 + symbol - '0';
+                continue;
+            }
+            if (!"PLNSGBRplnsgbr".Contains(symbol) || hands.ContainsKey(symbol))
+                throw new FormatException("Invalid SFEN hand piece.");
+            hands[symbol] = count == 0 ? 1 : count;
+            count = 0;
+        }
+        if (count != 0) throw new FormatException("Missing SFEN hand piece.");
+        return hands;
     }
 
     private static BoardPiece[] ReadPlacement(string placement)
@@ -90,4 +127,11 @@ internal sealed record BoardRecord(IReadOnlyList<BoardFrame> Frames)
         if (file is < '1' or > '9' || rank is < 'a' or > 'i') throw new FormatException("Invalid USI square.");
         return (rank - 'a') * 9 + ('9' - file);
     }
+}
+
+internal sealed record PlayerDisplay(string Name, double? MainTimeSeconds = null, double? RemainingSeconds = null)
+{
+    public double? RemainingRatio => MainTimeSeconds is > 0 && RemainingSeconds is >= 0 &&
+        double.IsFinite(MainTimeSeconds.Value) && double.IsFinite(RemainingSeconds.Value)
+        ? Math.Clamp(RemainingSeconds.Value / MainTimeSeconds.Value, 0, 1) : null;
 }

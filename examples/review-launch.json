@@ -9,7 +9,7 @@
   "configuration": {
     "mediaType": "application/json",
     "schemaId": "io.github.muzudho.kifuwarabego2026.games.shogi.review-configuration.v1",
-    "content": "{\"version\":1,\"moves\":[\"7g7f\",\"3c3d\",\"2g2f\"]}"
+    "content": "{\"version\":1,\"moves\":[\"7g7f\",\"3c3d\",\"2g2f\"],\"blackPlayer\":{\"name\":\"KifuwarabeShogiMaple\",\"mainTimeSeconds\":900,\"remainingSeconds\":720},\"whitePlayer\":{\"name\":\"OasisShogi Review Player\",\"mainTimeSeconds\":900,\"remainingSeconds\":540}}"
   },
   "initialPosition": null,
   "participants": []

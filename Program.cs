@@ -2,6 +2,13 @@ using System.Text.Json;
 
 try
 {
+    string? blackName = null, whiteName = null;
+    if (args is ["--players", var blackHandle, var whiteHandle, .. var rest])
+    {
+        blackName = blackHandle;
+        whiteName = whiteHandle;
+        args = rest;
+    }
     BoardRecord record;
     if (args is ["--launch-request", var path, ..])
     {
@@ -9,6 +16,11 @@ try
             throw new FormatException("Expected --launch-request <file> [--contract-smoke].");
         var request = ReviewLaunch.Read(path);
         record = request.Record;
+        if (blackName is not null) record = record with
+        {
+            BlackPlayer = record.BlackPlayer with { Name = blackName },
+            WhitePlayer = record.WhitePlayer with { Name = whiteName! },
+        };
         void Ready()
         {
             Console.WriteLine(JsonSerializer.Serialize(new
@@ -33,6 +45,11 @@ try
             ["--sfen", var sfen] => BoardRecord.Create(sfen, []),
             ["--moves", .. var moves] => BoardRecord.Create(null, moves),
             _ => throw new FormatException("Expected --demo, --sfen <sfen>, --moves <moves>, or --launch-request <file>."),
+        };
+        if (blackName is not null) record = record with
+        {
+            BlackPlayer = record.BlackPlayer with { Name = blackName },
+            WhitePlayer = record.WhitePlayer with { Name = whiteName! },
         };
         using var game = new ShogiBoardGame(record);
         game.Run();
@@ -60,12 +77,17 @@ internal sealed record ReviewLaunch(string RequestId, BoardRecord Record)
             throw new FormatException("Unsupported Game Oasis Shogi review request.");
         var config = JsonSerializer.Deserialize<Configuration>(request.Configuration.Content, json);
         if (config is not { Version: 1 }) throw new FormatException("Expected review configuration version 1.");
-        return new(request.RequestId, BoardRecord.Create(config.Sfen, config.Moves ?? []));
+        return new(request.RequestId, BoardRecord.Create(config.Sfen, config.Moves ?? []) with
+        {
+            BlackPlayer = config.BlackPlayer ?? new("先手プレイヤー"),
+            WhitePlayer = config.WhitePlayer ?? new("後手プレイヤー"),
+        });
     }
 
     private sealed record LaunchRequest(int Version, string? RequestId, string? RoomTypeId, string? GameId,
         Identifier? PlaySpaceTypeId, Document? Configuration, Document? InitialPosition);
     private sealed record Identifier(string? Value);
     private sealed record Document(string? MediaType, string? SchemaId, string? Content);
-    private sealed record Configuration(int Version, string? Sfen, string[]? Moves);
+    private sealed record Configuration(int Version, string? Sfen, string[]? Moves,
+        PlayerDisplay? BlackPlayer, PlayerDisplay? WhitePlayer);
 }
