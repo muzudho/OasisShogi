@@ -2,6 +2,7 @@ using System.Reflection;
 using OasisShogi.Rules;
 
 if (args is ["--random-usi"]) { UsiMatch.RandomEngine(); return; }
+if (args is ["--connector-host", .. var connectorArgs]) { Environment.ExitCode = await ConnectorHost.Run(connectorArgs); return; }
 if (args.Length == 0)
 {
     var count = 0;
@@ -67,3 +68,4 @@ using (var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(
 }
 Environment.SetEnvironmentVariable("OASIS_TEST_ENGINE_MODE", null);
 await CsaChecks.Run(Check);
+await ConnectorHostChecks.Run(Check);

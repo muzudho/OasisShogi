@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.muzudho.oasisshogi.connectors.csa",
+  "displayName": "CSA Connector",
+  "version": "1.0.0",
+  "executable": "OasisShogi.CsaConnector.exe",
+  "protocol": "CSA",
+  "transport": "game-oasis.csa-stdio.v1",
+  "gameIds": ["io.github.muzudho.kifuwarabego2026.games.shogi"],
+  "capabilities": ["connection-check", "usi-player", "game-notifications", "stop", "parent-watch"],
+  "configuration": {
+    "format": "json-file",
+    "example": "floodgate.example.json",
+    "localFileSuffix": ".local.json",
+    "containsCredentials": true
+  }
+}

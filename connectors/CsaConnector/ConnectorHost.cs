@@ -1,0 +1,207 @@
+using System.Diagnostics;
+using System.Text.Json;
+
+internal static class ConnectorHost
+{
+    public const string Id = "io.github.muzudho.oasisshogi.connectors.csa";
+    public const string Transport = "game-oasis.csa-stdio.v1";
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public static async Task<int> Run(string[] arguments)
+    {
+        if (arguments is ["--random-usi"]) { UsiMatch.RandomEngine(); return 0; }
+        using var stop = new CancellationTokenSource();
+        ConsoleCancelEventHandler cancel = (_, input) => { input.Cancel = true; stop.Cancel(); };
+        Console.CancelKeyPress += cancel;
+        Task? parent = null;
+        try
+        {
+            var args = arguments.ToList();
+            string? Option(string name)
+            {
+                var index = args.IndexOf(name);
+                if (index < 0) return null;
+                if (index + 1 >= args.Count) throw new FormatException("Missing option value: " + name);
+                var value = args[index + 1];
+                args.RemoveRange(index, 2);
+                return value;
+            }
+            var parentId = Option("--parent-process-id");
+            var parentTime = Option("--parent-process-start-time");
+            if (parentId is not null || parentTime is not null)
+            {
+                if (!int.TryParse(parentId, out var pid) || pid < 1 || !long.TryParse(parentTime, out var ticks) || ticks < 1)
+                    throw new FormatException("Parent process ID and UTC start-time ticks are both required.");
+                parent = WatchParent(pid, ticks, stop);
+            }
+            if (args is ["--connector-info"])
+            {
+                using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "connector.json")));
+                Console.WriteLine(JsonSerializer.Serialize(manifest.RootElement));
+                return 0;
+            }
+            if (args is ["--help"] or [])
+            {
+                Console.WriteLine("CSA Connector 1.0.0\n--connector-info\n--init-config <file.local.json>\n--check --config <file.local.json>\n--play --config <file.local.json>\n--stdio\nOptional: --parent-process-id <pid> --parent-process-start-time <UTC ticks>");
+                return 0;
+            }
+            if (args is ["--init-config", var created]) { CsaSettings.CreateLocal(created); return 0; }
+            if (args is ["--stdio"]) return await Serve(Console.In, Console.Out, stop.Token);
+            var config = Option("--config");
+            if (config is null || args.Count != 1 || args[0] is not ("--check" or "--play"))
+                throw new FormatException("Use --help for CSA Connector commands.");
+            var settings = LoadSettings(config);
+            if (args[0] == "--check") { await CsaConnection.Probe(settings, stop.Token); return 0; }
+            var record = await CsaRemoteMatch.Run(settings, cancellation: stop.Token);
+            return record.Result?.Code == "error" ? 1 : record.Result?.Code == "interrupted" ? 130 : 0;
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { return 130; }
+        catch (Exception error) when (Expected(error)) { Console.Error.WriteLine(error.Message); return 1; }
+        finally
+        {
+            stop.Cancel();
+            if (parent is not null) try { await parent; } catch (OperationCanceledException) { }
+            Console.CancelKeyPress -= cancel;
+        }
+    }
+
+    internal static CsaSettings LoadSettings(string path)
+    {
+        var settings = CsaSettings.Load(path);
+        var directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        return new CsaSettings
+        {
+            Host = settings.Host, Port = settings.Port, Username = settings.Username, Password = settings.Password,
+            Engine = settings.Engine == "random" ? "random" : Path.GetFullPath(settings.Engine, directory),
+            ConnectTimeoutSeconds = settings.ConnectTimeoutSeconds, ResponseTimeoutSeconds = settings.ResponseTimeoutSeconds,
+            LogDirectory = settings.LogDirectory is null
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OasisShogi", "CsaConnector", "Logs")
+                : Path.GetFullPath(settings.LogDirectory, directory),
+        };
+    }
+
+    internal static async Task<int> Serve(TextReader input, TextWriter output, CancellationToken cancellation)
+    {
+        var outputLock = new object();
+        void Emit(string kind, string? requestId, object? data = null)
+        {
+            lock (outputLock)
+            {
+                output.WriteLine(JsonSerializer.Serialize(new { version = 1, connectorId = Id, kind, requestId, data }, Json));
+                output.Flush();
+            }
+        }
+        Emit("ready", null, new { transport = Transport, version = "1.0.0" });
+        Task? operation = null;
+        CancellationTokenSource? operationStop = null;
+        try
+        {
+            // Console.In can perform a blocking read; cancellation must still release the host.
+            while (await Task.Run(input.ReadLine, CancellationToken.None).WaitAsync(cancellation) is { } line)
+            {
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                Request? request;
+                try
+                {
+                    if (line.Length > 65536) throw new JsonException();
+                    request = JsonSerializer.Deserialize<Request>(line, Json);
+                }
+                catch (JsonException) { Emit("error", null, new { code = "invalid-json" }); continue; }
+                if (request is not { Version: 1 } || string.IsNullOrWhiteSpace(request.RequestId) || request.RequestId.Length > 128)
+                { Emit("error", request?.RequestId, new { code = "invalid-request" }); continue; }
+                if (request.Method is "stop" or "goodbye")
+                {
+                    operationStop?.Cancel();
+                    Emit("response", request.RequestId, new { ok = true, method = request.Method });
+                    if (operation is not null) await operation;
+                    if (request.Method == "goodbye") break;
+                    continue;
+                }
+                if (operation is { IsCompleted: false })
+                { Emit("error", request.RequestId, new { code = "busy" }); continue; }
+                try
+                {
+                    if (request.Method == "initConfig" && request.ConfigPath is not null)
+                    {
+                        CsaSettings.CreateLocal(request.ConfigPath, _ => { });
+                        Emit("response", request.RequestId, new { ok = true });
+                        continue;
+                    }
+                    if (request.Method != "start" || request.Mode is not ("check" or "play") || request.ConfigPath is null)
+                    { Emit("error", request.RequestId, new { code = "unsupported-method-or-mode" }); continue; }
+                    var settings = LoadSettings(request.ConfigPath);
+                    operationStop?.Dispose();
+                    operationStop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                    var token = operationStop.Token;
+                    Emit("response", request.RequestId, new { ok = true, mode = request.Mode });
+                    operation = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            void Status(string value) => Emit("status", request.RequestId, new { message = settings.Redact(value) });
+                            if (request.Mode == "check")
+                            {
+                                await CsaConnection.Probe(settings, token, Status);
+                                Emit("completed", request.RequestId, new { ok = true, result = "connected" });
+                            }
+                            else
+                            {
+                                var result = await CsaRemoteMatch.Run(settings, record => Emit("state", request.RequestId, Snapshot(record)), token, Status);
+                                Emit("completed", request.RequestId, new { ok = result.Result?.Code is not ("error" or "interrupted"), result = result.Result?.Code });
+                            }
+                        }
+                        catch (OperationCanceledException) when (token.IsCancellationRequested)
+                        { Emit("completed", request.RequestId, new { ok = false, result = "interrupted" }); }
+                        catch (Exception error) when (Expected(error))
+                        { Emit("completed", request.RequestId, new { ok = false, result = "error", message = settings.Redact(error.Message) }); }
+                    }, CancellationToken.None);
+                }
+                catch (Exception error) when (Expected(error))
+                { Emit("error", request.RequestId, new { code = "configuration-error", message = error.Message }); }
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        finally
+        {
+            operationStop?.Cancel();
+            if (operation is not null) await operation;
+            operationStop?.Dispose();
+            Emit("closed", null);
+        }
+        return 0;
+    }
+
+    private static object Snapshot(BoardRecord record)
+    {
+        var frame = record.Frames[^1];
+        return new
+        {
+            moveNumber = record.Frames.Count - 1, frame.BlackToPlay, frame.LastMove,
+            pieces = frame.Pieces.Select(piece => piece.Symbol == '\0' ? "" : (piece.Promoted ? "+" : "") + piece.Symbol).ToArray(),
+            frame.Hands, record.BlackPlayer, record.WhitePlayer,
+            result = record.Result is null ? null : new { record.Result.Code, record.Result.Caption },
+        };
+    }
+
+    private static bool Expected(Exception error) => error is IOException or UnauthorizedAccessException or FormatException or
+        JsonException or System.Net.Sockets.SocketException or TimeoutException or InvalidOperationException or
+        System.ComponentModel.Win32Exception or ArgumentException or OperationCanceledException;
+
+    private static async Task WatchParent(int id, long ticks, CancellationTokenSource stop)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        while (!stop.IsCancellationRequested)
+        {
+            try
+            {
+                using var parent = Process.GetProcessById(id);
+                if (parent.HasExited || parent.StartTime.ToUniversalTime().Ticks != ticks) { stop.Cancel(); return; }
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            { stop.Cancel(); return; }
+            if (!await timer.WaitForNextTickAsync(stop.Token)) return;
+        }
+    }
+
+    private sealed record Request(int Version, string RequestId, string Method, string? ConfigPath, string? Mode);
+}

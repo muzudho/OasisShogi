@@ -2,6 +2,13 @@
 
 Game Oasis 向けの将棋 GUI です。C# と MonoGame で作り、初期版は Windows で平手初期局面、SFEN の局面、USI 形式の指し手列を表示します。
 
+## CSA コネクター
+
+独立した CSA コネクターは [connectors/CsaConnector](connectors/CsaConnector/README.md) にあります。
+`scripts/Publish-CsaConnector.ps1` でランタイム同梱の Windows x64 ZIP と SHA-256 を生成します。
+GUI とは別の実行ファイルで、接続確認・USI エンジンによる１対局・標準入出力による起動制御に対応します。
+ゲームオアシス側には CSA transport 対応が必要です（公開済み v4.3.0 には含まれていません）。
+
 ## 起動
 
 Windows と .NET 8 Desktop Runtime が必要です。開発時は .NET SDK を使います。

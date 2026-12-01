@@ -6,13 +6,17 @@ using OasisShogi.Rules;
 internal static class CsaRemoteMatch
 {
     public static async Task<BoardRecord> Run(CsaSettings settings, Action<BoardRecord>? progress = null,
-        CancellationToken cancellation = default)
+        CancellationToken cancellation = default, Action<string>? status = null)
     {
-        var folder = Path.Combine("artifacts", "csa", DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6]);
+        var folder = Path.Combine(settings.LogDirectory ?? Path.Combine("artifacts", "csa"), DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6]);
         Directory.CreateDirectory(folder);
         using var transcript = new StreamWriter(Path.Combine(folder, "connection.log")) { AutoFlush = true };
         void Log(string message) { lock (transcript) transcript.WriteLine(settings.Redact(message)); }
-        void Status(string status) => Console.WriteLine(JsonSerializer.Serialize(new { status }));
+        void Status(string value)
+        {
+            if (status is not null) status(value);
+            else Console.WriteLine(JsonSerializer.Serialize(new { status = value }));
+        }
         var record = BoardRecord.Create(null, []);
         var moves = new List<string>();
         string? sfen = null;
@@ -169,7 +173,7 @@ internal static class CsaRemoteMatch
         {
             gameId, moves = moves.Count, result = record.Result?.Code, error = failure,
         }, new JsonSerializerOptions { WriteIndented = true }));
-        Console.WriteLine($"Remote record saved: {Path.GetFullPath(folder)}");
+        Status($"Remote record saved: {Path.GetFullPath(folder)}");
         return record;
     }
 }

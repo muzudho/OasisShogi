@@ -12,5 +12,7 @@
     <Compile Include="../CsaConnection.cs" Link="CsaConnection.cs" />
     <Compile Include="../CsaPosition.cs" Link="CsaPosition.cs" />
     <Compile Include="../CsaRemoteMatch.cs" Link="CsaRemoteMatch.cs" />
+    <Compile Include="../connectors/CsaConnector/ConnectorHost.cs" Link="ConnectorHost.cs" />
+    <None Include="../connectors/CsaConnector/connector.json" Link="connector.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

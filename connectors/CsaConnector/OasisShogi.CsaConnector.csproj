@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Version>1.0.0</Version>
+    <AssemblyName>OasisShogi.CsaConnector</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../BoardRecord.cs" Link="Core/BoardRecord.cs" />
+    <Compile Include="../../ShogiRules.cs" Link="Core/ShogiRules.cs" />
+    <Compile Include="../../UsiMatch.cs" Link="Core/UsiMatch.cs" />
+    <Compile Include="../../CsaConnection.cs" Link="Core/CsaConnection.cs" />
+    <Compile Include="../../CsaPosition.cs" Link="Core/CsaPosition.cs" />
+    <Compile Include="../../CsaRemoteMatch.cs" Link="Core/CsaRemoteMatch.cs" />
+    <None Update="connector.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="README.md" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../examples/floodgate.example.json" Link="floodgate.example.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

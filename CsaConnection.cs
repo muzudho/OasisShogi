@@ -11,6 +11,7 @@ internal sealed class CsaSettings
     public string Username { get; init; } = "KifuwarabeMaple";
     public string Password { get; init; } = "";
     public string Engine { get; init; } = "random";
+    public string? LogDirectory { get; init; }
     public int ConnectTimeoutSeconds { get; init; } = 30;
     public int ResponseTimeoutSeconds { get; init; } = 120;
 
@@ -38,7 +39,7 @@ internal sealed class CsaSettings
             throw new FormatException("Credentials must be stored in a Git-ignored *.local.json file.");
     }
 
-    public static void CreateLocal(string path)
+    public static void CreateLocal(string path, Action<string>? report = null)
     {
         RequireLocalPath(path);
         var settings = new CsaSettings { Password = "floodgate-300-10F," + Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant() };
@@ -46,7 +47,7 @@ internal sealed class CsaSettings
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         JsonSerializer.Serialize(file, settings, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
-        Console.WriteLine($"Created local CSA settings: {Path.GetFullPath(path)} (password hidden)");
+        (report ?? Console.WriteLine)($"Created local CSA settings: {Path.GetFullPath(path)} (password hidden)");
     }
 
     public string Redact(string text)
@@ -80,7 +81,9 @@ internal sealed class CsaConnection : IAsyncDisposable
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         deadline.CancelAfter(TimeSpan.FromSeconds(settings.ConnectTimeoutSeconds));
-        await client.ConnectAsync(settings.Host, settings.Port, deadline.Token);
+        try { await client.ConnectAsync(settings.Host, settings.Port, deadline.Token); }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        { throw new TimeoutException("CSA server connection timed out."); }
         var stream = client.GetStream();
         reader = new StreamReader(stream, Encoding.ASCII, false, 4096, leaveOpen: true);
         writer = new StreamWriter(stream, Encoding.ASCII, 4096, leaveOpen: true) { NewLine = "\n", AutoFlush = true };
@@ -165,12 +168,12 @@ internal sealed class CsaConnection : IAsyncDisposable
         return ValueTask.CompletedTask;
     }
 
-    public static async Task Probe(CsaSettings settings, CancellationToken cancellation = default)
+    public static async Task Probe(CsaSettings settings, CancellationToken cancellation = default, Action<string>? report = null)
     {
-        var folder = Path.Combine("artifacts", "csa", DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-check");
+        var folder = Path.Combine(settings.LogDirectory ?? Path.Combine("artifacts", "csa"), DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-check");
         Directory.CreateDirectory(folder);
         using var log = new StreamWriter(Path.Combine(folder, "connection.log")) { AutoFlush = true };
-        void Report(string line) { var clean = settings.Redact(line); log.WriteLine(clean); Console.WriteLine(clean); }
+        void Report(string line) { var clean = settings.Redact(line); log.WriteLine(clean); (report ?? Console.WriteLine)(clean); }
         await using var connection = new CsaConnection(settings, Report);
         await connection.Login(cancellation);
         await connection.Logout(cancellation);
