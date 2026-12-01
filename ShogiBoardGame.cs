@@ -11,7 +11,14 @@ using Drawing = System.Drawing;
 
 internal sealed class ShogiBoardGame : Game
 {
-    private static readonly Color Background = new(25, 32, 30);
+    private static readonly string[] ThemeNames = ["木のぬくもり", "夜景ガラス", "空と雲"];
+    private int theme = Random.Shared.Next(ThemeNames.Length);
+    private Rectangle themeButton;
+    private Color Background => theme switch { 1 => new(9, 15, 38), 2 => new(92, 155, 198), _ => new(25, 32, 30) };
+    private Color BoardColor => theme switch { 1 => new(30, 66, 89), 2 => new(207, 231, 237), _ => new(224, 182, 118) };
+    private Color GridColor => theme == 1 ? new(136, 220, 244) : Ink;
+    private Color PanelColor => theme switch { 1 => new(19, 36, 61), 2 => new(37, 78, 109), _ => new(49, 65, 57) };
+    private Color StandColor => theme switch { 1 => new(84, 150, 175), 2 => new(185, 217, 231), _ => new(199, 157, 98) };
     private static readonly Color Ink = new(44, 34, 25);
     private static readonly Color Paper = new(251, 233, 200);
     private static readonly Color Accent = new(246, 192, 112);
@@ -22,6 +29,7 @@ internal sealed class ShogiBoardGame : Game
     private SpriteBatch batch = null!;
     private Texture2D pixel = null!;
     private Texture2D pieceFace = null!;
+    private Texture2D cloud = null!;
     private int frame;
     private ButtonState previousClick;
     private Rectangle[] navigation = [];
@@ -52,6 +60,15 @@ internal sealed class ShogiBoardGame : Game
             graphics.FillPolygon(fill, points);
         }
         pieceFace = Upload(bitmap);
+        using var cloudBitmap = new Drawing.Bitmap(192, 80);
+        using (var graphics = Drawing.Graphics.FromImage(cloudBitmap))
+        {
+            graphics.SmoothingMode = Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            graphics.FillEllipse(Drawing.Brushes.White, 0, 30, 100, 48);
+            graphics.FillEllipse(Drawing.Brushes.White, 45, 0, 90, 78);
+            graphics.FillEllipse(Drawing.Brushes.White, 95, 20, 95, 58);
+        }
+        cloud = Upload(cloudBitmap);
         ready?.Invoke();
     }
 
@@ -60,6 +77,7 @@ internal sealed class ShogiBoardGame : Game
         var mouse = Mouse.GetState();
         if (IsActive && mouse.LeftButton == ButtonState.Pressed && previousClick == ButtonState.Released)
         {
+            if (themeButton.Contains(mouse.Position)) theme = (theme + 1) % ThemeNames.Length;
             var action = Array.FindIndex(navigation, bounds => bounds.Contains(mouse.Position));
             if (action >= 0) Seek(action switch { 0 => -frame, 1 => -1, 2 => 1, _ => record.Frames.Count - 1 - frame });
         }
@@ -70,6 +88,7 @@ internal sealed class ShogiBoardGame : Game
     private void OnKeyDown(object? sender, InputKeyEventArgs input)
     {
         if (input.Key == Keys.Escape) Exit();
+        if (input.Key == Keys.T) theme = (theme + 1) % ThemeNames.Length;
         Seek(input.Key switch
         {
             Keys.Home => -frame, Keys.End => record.Frames.Count - 1 - frame,
@@ -88,6 +107,7 @@ internal sealed class ShogiBoardGame : Game
         if (cell < 12)
         {
             navigation = [];
+            themeButton = Rectangle.Empty;
             return;
         }
         var edge = cell * 9;
@@ -96,26 +116,37 @@ internal sealed class ShogiBoardGame : Game
         var board = record.Frames[frame];
 
         batch.Begin(samplerState: SamplerState.LinearClamp);
-        Write("OasisShogi", new(width / 2, 36), 29, Paper);
+        DrawScenery(width, height);
+        themeButton = new(20, 10, width - 40, 40);
+        Fill(themeButton, PanelColor);
+        Write($"OasisShogi  ·  {ThemeNames[theme]}  [Tで切替]",
+            new(themeButton.Center.X, themeButton.Center.Y), Math.Clamp((width - 60) / 28, 10, 22), Paper);
         var panelWidth = width - 40;
         Fill(new(20, 65, panelWidth, 136), new(79, 98, 83));
-        Fill(new(22, 67, panelWidth - 4, 132), new(49, 65, 57));
-        DrawPlayer(record.WhitePlayer, false, !board.BlackToPlay, new(30, 75, panelWidth - 20, 40));
-        DrawPlayer(record.BlackPlayer, true, board.BlackToPlay, new(30, 115, panelWidth - 20, 40));
-        Write(frame == 0 ? "初期局面（0手目）" : $"{frame}手目",
-            new(width / 2, 178), 20, Paper);
+        Fill(new(22, 67, panelWidth - 4, 132), PanelColor);
+        var ended = record.Result is not null && frame == record.Frames.Count - 1;
+        DrawPlayer(record.WhitePlayer, false, !ended && !board.BlackToPlay, new(30, 75, panelWidth - 20, 40));
+        DrawPlayer(record.BlackPlayer, true, !ended && board.BlackToPlay, new(30, 115, panelWidth - 20, 40));
+        var moveCaption = frame == 0 ? "初期局面（0手目）" : $"{frame}手目";
+        if (record.Result is { } result)
+        {
+            var resultColor = result.Code is "error" or "black-illegal-loss" or "white-illegal-loss"
+                ? new Color(255, 163, 145) : Accent;
+            Write($"{moveCaption}　｜　対局結果：{result.Caption}",
+                new(width / 2, 178), Math.Clamp((panelWidth - 24) / 30, 10, 20), resultColor);
+        }
+        else Write(moveCaption, new(width / 2, 178), 20, Paper);
         var standWidth = cell * 2;
         var standHeight = cell * 4;
         DrawHand(board, false, new(left - standWidth - cell / 2, top, standWidth, standHeight), cell);
         DrawHand(board, true, new(left + edge + cell / 2, top + edge - standHeight, standWidth, standHeight), cell);
-        Fill(new(left - 8, top - 8, edge + 16, edge + 16), Ink);
-        Fill(new(left, top, edge, edge), new(224, 182, 118));
+        DrawBoardSurface(new(left, top, edge, edge));
         if (board.LastMove is int last)
             Fill(new(left + last % 9 * cell, top + last / 9 * cell, cell, cell), Accent);
         for (var index = 0; index <= 9; index++)
         {
-            Fill(new(left + index * cell, top, 1, edge), Ink);
-            Fill(new(left, top + index * cell, edge, 1), Ink);
+            Fill(new(left + index * cell, top, 1, edge), GridColor);
+            Fill(new(left, top + index * cell, edge, 1), GridColor);
             if (index == 9) continue;
             Write((9 - index).ToString(), new(left + index * cell + cell / 2, top - 21), 13, Paper);
             Write("一二三四五六七八九"[index].ToString(), new(left + edge + 21, top + index * cell + cell / 2), 13, Paper);
@@ -140,8 +171,8 @@ internal sealed class ShogiBoardGame : Game
 
     private void DrawHand(BoardFrame board, bool black, Rectangle bounds, int cell)
     {
-        Fill(new(bounds.X - 4, bounds.Y - 4, bounds.Width + 8, bounds.Height + 8), Ink);
-        Fill(bounds, new(199, 157, 98));
+        Fill(new(bounds.X - 4, bounds.Y - 4, bounds.Width + 8, bounds.Height + 8), GridColor);
+        Fill(bounds, StandColor);
         var fontSize = Math.Max(10, cell / 4);
         Write(black ? "先手 持ち駒" : "後手 持ち駒",
             new(bounds.Center.X, bounds.Y + cell / 3f), fontSize, Ink);
@@ -162,6 +193,68 @@ internal sealed class ShogiBoardGame : Game
         }
         if (!board.Hands.Any(pair => char.IsUpper(pair.Key) == black && pair.Value > 0))
             Write("なし", new(bounds.Center.X, bounds.Center.Y), fontSize, Ink);
+    }
+
+    private void DrawScenery(int width, int height)
+    {
+        if (theme == 0) return;
+        var horizon = theme == 1 ? new Color(52, 39, 81) : new Color(189, 222, 238);
+        for (var y = 0; y < height; y += 4)
+            Fill(new(0, y, width, 4), Color.Lerp(Background, horizon, y / (float)height));
+        if (theme == 2)
+        {
+            for (var i = 0; i < 7; i++)
+            {
+                var x = (i * 277 + 31) % Math.Max(1, width) - 70;
+                var y = height / 4 + (i * 139) % Math.Max(1, height * 2 / 3);
+                batch.Draw(cloud, new Rectangle(x, y, 180 + i % 3 * 50, 75 + i % 3 * 20), Color.White * 0.55f);
+            }
+            return;
+        }
+        for (var i = 0; i < 65; i++)
+            Fill(new((i * 193 + 47) % width, (i * 97 + 13) % Math.Max(1, height * 2 / 3), 2, 2),
+                new Color(159, 190, 226) * 0.6f);
+        for (var i = 0; i * 48 < width; i++)
+        {
+            var buildingHeight = 90 + (i * 71) % 190;
+            var x = i * 48;
+            var roof = height - buildingHeight;
+            Fill(new(x, roof, 43, buildingHeight), new(12, 22, 43));
+            for (var row = 0; row < buildingHeight / 15; row++)
+            for (var column = 0; column < 4; column++)
+                if ((i + row * 3 + column * 7) % 5 < 2)
+                    Fill(new(x + 6 + column * 9, roof + 10 + row * 15, 3, 5),
+                        (i + column) % 2 == 0 ? new Color(235, 188, 111) : new Color(95, 192, 225));
+        }
+    }
+
+    private void DrawBoardSurface(Rectangle board)
+    {
+        if (theme == 1)
+        {
+            // Layered light around the raised glass edge, with the city visible through the surface.
+            for (var spread = 24; spread >= 4; spread -= 4)
+                Fill(new(board.X - spread, board.Y - spread, board.Width + spread * 2, board.Height + spread * 2),
+                    new Color(55, 184, 226) * 0.045f);
+            Fill(new(board.X + 8, board.Bottom + 8, board.Width, 12), new Color(3, 9, 24) * 0.7f);
+            Fill(new(board.X - 7, board.Y - 7, board.Width + 14, board.Height + 14), GridColor * 0.8f);
+            Fill(board, BoardColor * 0.94f);
+            Fill(new(board.X + 8, board.Y + 8, board.Width - 16, 3), Color.White * 0.7f);
+            for (var y = 0; y < board.Height; y += 3)
+            {
+                var x = board.X + board.Width / 5 + y / 3;
+                Fill(new(x, board.Y + y, Math.Max(1, board.Width / 10), 3), Color.White * 0.04f);
+            }
+        }
+        else
+        {
+            Fill(new(board.X + 6, board.Y + 10, board.Width + 8, board.Height + 8), Color.Black * 0.25f);
+            Fill(new(board.X - 8, board.Y - 8, board.Width + 16, board.Height + 16), theme == 0 ? Ink : new Color(122, 180, 204));
+            Fill(board, BoardColor);
+            if (theme == 0)
+                for (var x = 8; x < board.Width; x += 13)
+                    Fill(new(board.X + x, board.Y, 1, board.Height), new Color(135, 90, 40) * 0.09f);
+        }
     }
 
     private void DrawPlayer(PlayerDisplay player, bool black, bool active, Rectangle bounds)
@@ -241,7 +334,7 @@ internal sealed class ShogiBoardGame : Game
         for (var index = 0; index < navigation.Length; index++)
         {
             var bounds = navigation[index];
-            Fill(bounds, bounds.Contains(cursor) ? new Color(79, 98, 83) : new Color(49, 65, 57));
+            Fill(bounds, bounds.Contains(cursor) ? new Color(79, 98, 83) : PanelColor);
             Write(captions[index], new(bounds.Center.X, bounds.Center.Y), 14, Paper);
         }
     }
@@ -289,6 +382,7 @@ internal sealed class ShogiBoardGame : Game
             batch?.Dispose();
             pixel?.Dispose();
             pieceFace?.Dispose();
+            cloud?.Dispose();
         }
         base.Dispose(disposing);
     }

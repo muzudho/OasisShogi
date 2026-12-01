@@ -16,6 +16,7 @@ internal sealed record BoardRecord(IReadOnlyList<BoardFrame> Frames)
 {
     public PlayerDisplay BlackPlayer { get; init; } = new("先手プレイヤー");
     public PlayerDisplay WhitePlayer { get; init; } = new("後手プレイヤー");
+    public GameResult? Result { get; init; }
     private const string StartSfen = "lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1";
 
     public static BoardRecord Create(string? sfen, IReadOnlyList<string> moves)
@@ -134,4 +135,26 @@ internal sealed record PlayerDisplay(string Name, double? MainTimeSeconds = null
     public double? RemainingRatio => MainTimeSeconds is > 0 && RemainingSeconds is >= 0 &&
         double.IsFinite(MainTimeSeconds.Value) && double.IsFinite(RemainingSeconds.Value)
         ? Math.Clamp(RemainingSeconds.Value / MainTimeSeconds.Value, 0, 1) : null;
+}
+
+internal sealed record GameResult(string Code)
+{
+    public string Caption => Code switch
+    {
+        "black-win" => "先手の勝ち",
+        "white-win" => "後手の勝ち",
+        "repetition" => "千日手",
+        "black-illegal-loss" => "先手の反則負け",
+        "white-illegal-loss" => "後手の反則負け",
+        "error" => "何らかのエラー",
+        _ => throw new FormatException($"Unknown game result: {Code}"),
+    };
+
+    public static GameResult? Parse(string? code)
+    {
+        if (code is null) return null;
+        var result = new GameResult(code);
+        _ = result.Caption;
+        return result;
+    }
 }

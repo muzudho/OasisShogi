@@ -3,11 +3,21 @@ using System.Text.Json;
 try
 {
     string? blackName = null, whiteName = null;
-    if (args is ["--players", var blackHandle, var whiteHandle, .. var rest])
+    GameResult? result = null;
+    while (args.Length > 0 && args[0] is "--players" or "--result")
     {
-        blackName = blackHandle;
-        whiteName = whiteHandle;
-        args = rest;
+        if (args is ["--players", var blackHandle, var whiteHandle, .. var rest])
+        {
+            blackName = blackHandle;
+            whiteName = whiteHandle;
+            args = rest;
+        }
+        else if (args is ["--result", var code, .. var remaining])
+        {
+            result = GameResult.Parse(code);
+            args = remaining;
+        }
+        else throw new FormatException("Expected --players <black> <white> or --result <code>.");
     }
     BoardRecord record;
     if (args is ["--launch-request", var path, ..])
@@ -16,6 +26,7 @@ try
             throw new FormatException("Expected --launch-request <file> [--contract-smoke].");
         var request = ReviewLaunch.Read(path);
         record = request.Record;
+        if (result is not null) record = record with { Result = result };
         if (blackName is not null) record = record with
         {
             BlackPlayer = record.BlackPlayer with { Name = blackName },
@@ -51,6 +62,7 @@ try
             BlackPlayer = record.BlackPlayer with { Name = blackName },
             WhitePlayer = record.WhitePlayer with { Name = whiteName! },
         };
+        if (result is not null) record = record with { Result = result };
         using var game = new ShogiBoardGame(record);
         game.Run();
     }
@@ -81,6 +93,7 @@ internal sealed record ReviewLaunch(string RequestId, BoardRecord Record)
         {
             BlackPlayer = config.BlackPlayer ?? new("先手プレイヤー"),
             WhitePlayer = config.WhitePlayer ?? new("後手プレイヤー"),
+            Result = GameResult.Parse(config.Result),
         });
     }
 
@@ -89,5 +102,5 @@ internal sealed record ReviewLaunch(string RequestId, BoardRecord Record)
     private sealed record Identifier(string? Value);
     private sealed record Document(string? MediaType, string? SchemaId, string? Content);
     private sealed record Configuration(int Version, string? Sfen, string[]? Moves,
-        PlayerDisplay? BlackPlayer, PlayerDisplay? WhitePlayer);
+        PlayerDisplay? BlackPlayer, PlayerDisplay? WhitePlayer, string? Result);
 }
