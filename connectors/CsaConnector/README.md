@@ -2,7 +2,7 @@
 
 OasisShogi の CSA 通信・USI エンジン実行を独立したプロセスで提供します。
 配布フォルダーの `OasisShogi.CsaConnector.exe` と `connector.json` は一緒に置いてください。
-ゲームオアシスへの登録には CSA transport に対応したビルドが必要です（v4.3.1 以降）。接続先登録とエントリー選択の新画面は、今回変更したゲームオアシス側のビルドで利用します。
+ゲームオアシスへの登録には CSA transport に対応したビルドが必要です（v4.3.1 以降）。接続先登録とエントリー選択の新画面は、ゲームオアシス v4.4.0 以降で利用します。
 
 ## 単独実行
 
@@ -16,7 +16,7 @@ OasisShogi の CSA 通信・USI エンジン実行を独立したプロセスで
 `--check` はログイン・ログアウトだけを行い、対局待ちには入りません。
 `--play` は１対局を行います。`engine` が `random` なら内蔵のランダム USI エンジン、パスなら外部 USI エンジンを起動します。
 外部エンジンの相対パスは設定ファイルのあるフォルダーを基準に解決します。
-v1.1.0 では `engineArguments`（起動引数）、`engineWorkingDirectory`（作業フォルダー）、`engineOptions`（USI オプションの名前と文字列値）も指定できます。USI オプションは `usiok` の後、`isready` の前に `setoption` で渡します。
+v1.2.0 では `engineArguments`（起動引数）、`engineWorkingDirectory`（作業フォルダー）、`engineOptions`（USI オプションの名前と文字列値）も指定できます。USI オプションは `usiok` の後、`isready` の前に `setoption` で渡します。
 相対の作業フォルダーは設定ファイルのあるフォルダーを基準に解決します。無指定の場合は実行ファイルのあるフォルダーを使います。
 Ctrl+C で終了します。棋譜・通信ログの既定保存先は `%LOCALAPPDATA%/OasisShogi/CsaConnector/Logs` です。
 
