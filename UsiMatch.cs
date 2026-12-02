@@ -3,6 +3,39 @@ using System.Reflection;
 using System.Text.Json;
 using OasisShogi.Rules;
 
+internal sealed record UsiAnalysis(int MultiPv = 1, int? Depth = null, int? SelectiveDepth = null,
+    long? TimeMilliseconds = null, long? Nodes = null, long? NodesPerSecond = null, int? HashPermill = null,
+    int? ScoreCp = null, string? ScoreMate = null, string ScoreBound = "exact", string[]? Pv = null)
+{
+    public static UsiAnalysis? Parse(string line, UsiAnalysis? previous = null)
+    {
+        var words = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length < 2 || words[0] != "info" || words[1] == "string") return null;
+        var freeText = Array.IndexOf(words, "string");
+        if (freeText >= 0) words = words[..freeText];
+        string? Value(string key) { var index = Array.IndexOf(words, key); return index >= 0 && index + 1 < words.Length ? words[index + 1] : null; }
+        long? Number(string key) => long.TryParse(Value(key), System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var n) && n >= 0 ? n : null;
+        int? Small(string key) => Number(key) is { } n && n <= int.MaxValue ? (int)n : null;
+        var result = previous ?? new UsiAnalysis();
+        result = result with { MultiPv = Small("multipv") ?? result.MultiPv, Depth = Small("depth") ?? result.Depth,
+            SelectiveDepth = Small("seldepth") ?? result.SelectiveDepth, TimeMilliseconds = Number("time") ?? result.TimeMilliseconds,
+            Nodes = Number("nodes") ?? result.Nodes, NodesPerSecond = Number("nps") ?? result.NodesPerSecond, HashPermill = Small("hashfull") ?? result.HashPermill };
+        var score = Array.IndexOf(words, "score");
+        if (score >= 0 && score + 2 < words.Length)
+        {
+            var bound = words.Contains("lowerbound") ? "lower" : words.Contains("upperbound") ? "upper" : "exact";
+            if (words[score + 1] == "cp" && int.TryParse(words[score + 2], out var cp)) result = result with { ScoreCp = cp, ScoreMate = null, ScoreBound = bound };
+            else if (words[score + 1] == "mate" && (words[score + 2] is "+" or "-" || int.TryParse(words[score + 2], out _)))
+                result = result with { ScoreCp = null, ScoreMate = words[score + 2], ScoreBound = bound };
+        }
+        var pv = Array.IndexOf(words, "pv");
+        if (pv >= 0) result = result with { Pv = words[(pv + 1)..].Take(512).TakeWhile(move =>
+            System.Text.RegularExpressions.Regex.IsMatch(move, @"\A(?:[1-9][a-i][1-9][a-i]\+?|[PLNSGBR]\*[1-9][a-i])\z")).ToArray() };
+        return result;
+    }
+}
+
 internal sealed class UsiEngine : IAsyncDisposable
 {
     private readonly Process process;
@@ -10,6 +43,9 @@ internal sealed class UsiEngine : IAsyncDisposable
     private readonly Task stderr;
     private readonly IReadOnlyDictionary<string, string> options;
     public string Name { get; private set; }
+    public string Author { get; private set; } = "";
+    private readonly Dictionary<int, UsiAnalysis> analysis = new();
+    public IReadOnlyList<UsiAnalysis> LastAnalysis => analysis.Values.OrderBy(item => item.MultiPv).ToArray();
 
     public UsiEngine(string executable, Action<string> log, string arguments = "", string? workingDirectory = null,
         IReadOnlyDictionary<string, string>? options = null)
@@ -72,6 +108,9 @@ internal sealed class UsiEngine : IAsyncDisposable
                 var line = raw.Trim();
                 log("< " + line);
                 if (line.StartsWith("id name ", StringComparison.Ordinal)) Name = line[8..];
+                if (line.StartsWith("id author ", StringComparison.Ordinal)) Author = line[10..];
+                if (line.StartsWith("info ", StringComparison.Ordinal) && UsiAnalysis.Parse(line) is { } info && info.MultiPv is > 0 and <= 256)
+                    analysis[info.MultiPv] = UsiAnalysis.Parse(line, analysis.GetValueOrDefault(info.MultiPv))!;
                 if (accept(line)) return line;
             }
         }
@@ -106,6 +145,7 @@ internal sealed class UsiEngine : IAsyncDisposable
 
     public async Task<string> ThinkPosition(string position, string time, CancellationToken cancellation)
     {
+        analysis.Clear();
         await Send("position " + position);
         await Send("go " + time);
         var response = await ReadUntil(line => line.StartsWith("bestmove ", StringComparison.Ordinal),

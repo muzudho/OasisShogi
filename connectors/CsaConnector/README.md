@@ -15,10 +15,27 @@ OasisShogi の CSA 通信・USI エンジン実行を独立したプロセスで
 
 `--check` はログイン・ログアウトだけを行い、対局待ちには入りません。
 `--play` は１対局を行います。`engine` が `random` なら内蔵のランダム USI エンジン、パスなら外部 USI エンジンを起動します。
+`--play-continuous` は正常終了した対局の棋譜を保存し、５秒後に再ログインして次の対局を待ちます。STOP / Ctrl+C で停止でき、通信・エンジンエラー時は自動再試行しません。
 外部エンジンの相対パスは設定ファイルのあるフォルダーを基準に解決します。
 v1.2.0 では `engineArguments`（起動引数）、`engineWorkingDirectory`（作業フォルダー）、`engineOptions`（USI オプションの名前と文字列値）も指定できます。USI オプションは `usiok` の後、`isready` の前に `setoption` で渡します。
 相対の作業フォルダーは設定ファイルのあるフォルダーを基準に解決します。無指定の場合は実行ファイルのあるフォルダーを使います。
-Ctrl+C で終了します。棋譜・通信ログの既定保存先は `%LOCALAPPDATA%/OasisShogi/CsaConnector/Logs` です。
+Ctrl+C で終了します。通信ログと閲覧用 `review.json` の既定保存先は `%LOCALAPPDATA%/OasisShogi/CsaConnector/Logs`、記事分析用棋譜は同じ親フォルダーの `Records` です。設定の `recordDirectory` で棋譜の保存先を指定できます。相対パスは設定ファイルのフォルダーを基準にします。ゲームオアシス経由ではロビーのデータフォルダーを基準に保存します。
+
+## 分析記事用棋譜
+
+１局ごとに一意な `*.shogi.json`（`format: oasisshogi-record`, `schemaVersion: 1`）を保存します。KIF ではなく、分析情報を含む独自 JSON です。中断・エラー時も取得済みの局面を残します。
+
+- `gameId`、開始・終了日時（時差付き）、サーバー、サーバーが通知した対局名・対局条件・レーティング等。
+- `blackPlayer` / `whitePlayer`、`ourSide`、`initialSfen`、USI 表記の全着手 `moves`、結果、終了理由。
+- `timeControl` と各着手の `moveDetails`：消費秒、両者の残り秒、サーバー確認日時。開始時に再送された着手は `initialReplay` で区別し、過去の確認日時を推測しません。
+- `engine`：USI の名前・作者、設定された実行ファイルの SHA-256、安全な数値・真偽値オプション。省いたオプションの数も記録します。
+- `decisions`：自分のエンジンの思考開始・終了日時、実測思考時間、`go` の時間条件、最善手、探索深さ、ノード数、NPS、評価値、詰み、評価の上下限、MultiPV と読み筋（エンジンが通知した項目のみ）。
+
+`decisions.positionPly` は思考した局面の手数（初期局面を 0 とする）で、確定着手の `decisionId` と対応します。投了など、盤上に着手されなかった判断も保存します。各 MultiPV の最新情報を保存し、思考中の全更新履歴は保存しません。
+評価値の視点は `scorePerspective: engine`、つまりその思考エンジン側です。先手視点のグラフにするなら後手の評価値を反転します。詰み・上下限付き評価は通常の確定評価値と区別してください。仕様は[USI プロトコル](https://shogidokoro2.stars.ne.jp/usi.html)を参照してください。
+
+`initialSfen` に `moves` を順に適用すれば対局を再現できます。記事では対局条件・結果を冒頭に、局面図とその局面の評価・読み筋・消費時間を組み合わせて利用できます。相手エンジンの評価や通知されなかった情報は補完しません。
+棋譜にはパスワード・起動引数・作業フォルダー・実行ファイルのパス・自由文の `info string` は含めません。通信ログは別の診断資料なので、そのまま記事に転載せず確認してください。
 
 CSA のパスワードは平文で通信されます。他のサービスと共用しないでください。
 `*.local.json` は個人設定で、リポジトリーと配布 ZIP に含めません。配布例のパスワードは空です。
@@ -35,10 +52,10 @@ CSA のパスワードは平文で通信されます。他のサービスと共�
 {"version":1,"requestId":"exit-1","method":"goodbye"}
 ```
 
-`start` の mode は `check` または `play`。同時実行は１つです。
+`start` の mode は `check`、`play`、`play-continuous`。同時実行は１つです。連続対局対応はマニフェストの `continuous-play` capability で判定します。
 `initConfig` は configPath に新しい個人設定を作成します。既存ファイルは上書きしません。
 出力は `version`, `connectorId`, `kind`, `requestId`, `data` を持ちます。
-kind は `ready`, `response`, `status`, `state`, `completed`, `error`, `closed`。
+kind は `ready`, `response`, `status`, `state`, `gameCompleted`, `waiting`, `recordSaved`, `completed`, `error`, `closed`。`recordSaved.data.path` は保存済み棋譜の絶対パスです。連続対局の `completed` は全体を停止したときだけ通知し、各局終了は `gameCompleted`、次局待ちは `waiting` で通知します。
 state は盤面81マス・持ち駒・手番・手数・対局者・結果のスナップショットです。
 stop は実行中の操作を取り消し、goodbye と標準入力の EOF は操作を取り消して終了します。
 `--parent-process-id` と `--parent-process-start-time`（UTC ticks）を両方指定すると親の終了時にも停止します。

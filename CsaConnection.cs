@@ -15,6 +15,7 @@ internal sealed class CsaSettings
     public string? EngineWorkingDirectory { get; init; }
     public Dictionary<string, string> EngineOptions { get; init; } = new();
     public string? LogDirectory { get; init; }
+    public string? RecordDirectory { get; init; }
     public int ConnectTimeoutSeconds { get; init; } = 30;
     public int ResponseTimeoutSeconds { get; init; } = 120;
 

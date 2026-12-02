@@ -5,7 +5,7 @@ using OasisShogi.Rules;
 
 internal static class CsaChecks
 {
-    private static readonly string[] StartRows =
+    internal static readonly string[] StartRows =
     [
         "P1-KY-KE-GI-KI-OU-KI-GI-KE-KY",
         "P2 * -HI *  *  *  *  * -KA * ",

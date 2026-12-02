@@ -6,8 +6,9 @@ using OasisShogi.Rules;
 internal static class CsaRemoteMatch
 {
     public static async Task<BoardRecord> Run(CsaSettings settings, Action<BoardRecord>? progress = null,
-        CancellationToken cancellation = default, Action<string>? status = null)
+        CancellationToken cancellation = default, Action<string>? status = null, Action<string>? recordSaved = null)
     {
+        var startedAt = DateTimeOffset.Now;
         var folder = Path.Combine(settings.LogDirectory ?? Path.Combine("artifacts", "csa"), DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6]);
         Directory.CreateDirectory(folder);
         using var transcript = new StreamWriter(Path.Combine(folder, "connection.log")) { AutoFlush = true };
@@ -22,6 +23,16 @@ internal static class CsaRemoteMatch
         string? sfen = null;
         var gameId = "";
         string? failure = null;
+        object? engineMetadata = null;
+        object? timeControl = null;
+        var serverMetadata = new Dictionary<string, string>();
+        var moveDetails = new List<object>();
+        var decisions = new List<object>();
+        string? ourSide = null;
+        string? terminationReason = null, terminationSignal = null;
+        DateTimeOffset? gameStartedAt = null;
+        string? pendingDecisionId = null, pendingBestMove = null;
+        var pendingPly = -1;
         await using var connection = new CsaConnection(settings, line => Log("CSA " + line));
         using var keepAliveCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         Task? keepAlive = null;
@@ -31,6 +42,17 @@ internal static class CsaRemoteMatch
                 settings.EngineArguments, settings.EngineWorkingDirectory, settings.EngineOptions);
             // Start and warm the engine before entering the matchmaking queue.
             await engine.Initialize(cancellation);
+            string? fingerprint = null;
+            if (settings.Engine != "random" && File.Exists(settings.Engine))
+            {
+                await using var binary = File.OpenRead(settings.Engine);
+                fingerprint = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(binary, cancellation)).ToLowerInvariant();
+            }
+            string[] publicOptionNames = ["Threads", "USI_Hash", "Hash", "MultiPV", "SkillLevel", "Skill Level", "ResignValue"];
+            var publicOptions = settings.EngineOptions.Where(option => publicOptionNames.Contains(option.Key, StringComparer.OrdinalIgnoreCase))
+                .Where(option => long.TryParse(option.Value, out _) || bool.TryParse(option.Value, out _)).ToDictionary(option => option.Key, option => option.Value);
+            engineMetadata = new { engine.Name, engine.Author, configuredExecutableSha256 = fingerprint,
+                publicOptions, omittedOptionCount = settings.EngineOptions.Count - publicOptions.Count };
             await connection.Login(cancellation);
             Status("logged-in; waiting for Game_Summary");
             keepAlive = connection.KeepAlive(keepAliveCancellation.Token);
@@ -38,6 +60,10 @@ internal static class CsaRemoteMatch
             do { line = await connection.Read(cancellation); } while (line != "BEGIN Game_Summary");
             var summary = await CsaSummary.Read(connection, cancellation);
             var ourBlack = summary.OurBlack;
+            ourSide = ourBlack ? "black" : "white";
+            string[] publicSummaryKeys = ["Protocol_Version", "Protocol_Mode", "Format", "Game_ID", "Name+", "Name-", "Start_Time", "End_Time", "Event", "Round", "Max_Moves", "Rating+", "Rating-", "Rank+", "Rank-"];
+            serverMetadata = summary.Fields.Where(pair => publicSummaryKeys.Contains(pair.Key) || pair.Key.StartsWith("Time/", StringComparison.Ordinal) ||
+                pair.Key.StartsWith("Time+/", StringComparison.Ordinal) || pair.Key.StartsWith("Time-/", StringComparison.Ordinal)).ToDictionary(pair => pair.Key, pair => pair.Value);
             gameId = summary.Fields.GetValueOrDefault("Game_ID", "");
             sfen = summary.Sfen;
             var position = Position.FromCommand(("sfen " + sfen).Split(' '));
@@ -46,13 +72,15 @@ internal static class CsaRemoteMatch
             var remaining = (double[])total.Clone();
             var increment = new[] { summary.TimeValue(true, "Increment") * unit[0], summary.TimeValue(false, "Increment") * unit[1] };
             var byoyomi = new[] { summary.TimeValue(true, "Byoyomi") * unit[0], summary.TimeValue(false, "Byoyomi") * unit[1] };
+            timeControl = new { unit = "seconds", black = new { total = total[0], increment = increment[0], byoyomi = byoyomi[0] },
+                white = new { total = total[1], increment = increment[1], byoyomi = byoyomi[1] } };
             BoardRecord Snapshot() => BoardRecord.Create(sfen, moves) with
             {
                 BlackPlayer = new(summary.Fields.GetValueOrDefault("Name+", "先手"), total[0], remaining[0]),
                 WhitePlayer = new(summary.Fields.GetValueOrDefault("Name-", "後手"), total[1], remaining[1]),
             };
             record = Snapshot();
-            void ConfirmMove(string received)
+            void ConfirmMove(string received, bool replay = false)
             {
                 var frame = record.Frames[^1];
                 var move = CsaPosition.ReadMove(received, position, frame);
@@ -60,11 +88,16 @@ internal static class CsaRemoteMatch
                 remaining[side] = Math.Max(0, remaining[side] + increment[side] - CsaPosition.UsedTime(received) * unit[side]);
                 position = position.Apply(move);
                 moves.Add(move.ToUsi());
+                var decisionId = !replay && moves.Count - 1 == pendingPly && move.ToUsi() == pendingBestMove ? pendingDecisionId : null;
+                moveDetails.Add(new { ply = moves.Count, move = move.ToUsi(), side = side == 0 ? "black" : "white",
+                    confirmedAt = replay ? (DateTimeOffset?)null : DateTimeOffset.Now, initialReplay = replay,
+                    timeUsedSeconds = CsaPosition.UsedTime(received) * unit[side], blackRemainingSeconds = remaining[0], whiteRemainingSeconds = remaining[1], decisionId });
+                if (decisionId is not null) { pendingDecisionId = null; pendingBestMove = null; pendingPly = -1; }
                 record = Snapshot();
                 progress?.Invoke(record);
             }
             foreach (var replay in summary.PositionLines.Where(item => item.Length >= 7 && item[0] is '+' or '-'))
-                ConfirmMove(replay);
+                ConfirmMove(replay, replay: true);
             if (summary.Fields.GetValueOrDefault("To_Move") is not ("+" or "-") ||
                 (summary.Fields["To_Move"] == "+") != record.Frames[^1].BlackToPlay)
                 throw new FormatException("CSA starting side does not match the confirmed position.");
@@ -78,7 +111,7 @@ internal static class CsaRemoteMatch
             while (record.Result is null)
             {
                 line = await connection.Read(cancellation);
-                if (line.StartsWith("START:", StringComparison.Ordinal)) { started = true; Status("playing"); }
+                if (line.StartsWith("START:", StringComparison.Ordinal)) { started = true; gameStartedAt = DateTimeOffset.Now; Status("playing"); }
                 else if (line.StartsWith("REJECT:", StringComparison.Ordinal)) throw new IOException("CSA pairing was rejected.");
                 else if (line.Length >= 7 && line[0] is '+' or '-')
                 {
@@ -106,7 +139,7 @@ internal static class CsaRemoteMatch
                         result = new(reason == "#SENNICHITE" ? "repetition" : reason == "#MAX_MOVES" && moves.Count == 512 ? "move-limit" : "draw");
                     else if (line == "#CHUDAN") result = new("interrupted");
                     else reason = line;
-                    if (result is not null) record = record with { Result = result };
+                    if (result is not null) { record = record with { Result = result }; terminationReason = reason; terminationSignal = line; }
                 }
                 if (!started || ending || awaitingEcho || record.Result is not null || record.Frames[^1].BlackToPlay != ourBlack) continue;
 
@@ -116,7 +149,13 @@ internal static class CsaRemoteMatch
                     ? $" binc {Ms(increment[0])} winc {Ms(increment[1])}"
                     : $" byoyomi {Ms(byoyomi[ourBlack ? 0 : 1])}";
                 var enginePosition = "sfen " + sfen + (moves.Count == 0 ? "" : " moves " + string.Join(' ', moves));
+                var thinkingStartedAt = DateTimeOffset.Now;
+                var stopwatch = System.Diagnostics.Stopwatch.StartNew();
                 var choice = await engine.ThinkPosition(enginePosition, time, cancellation);
+                stopwatch.Stop(); pendingDecisionId = Guid.NewGuid().ToString("N"); pendingPly = moves.Count; pendingBestMove = choice;
+                decisions.Add(new { id = pendingDecisionId, positionPly = moves.Count, side = ourSide, thinkingStartedAt,
+                    thinkingEndedAt = DateTimeOffset.Now, wallTimeMilliseconds = stopwatch.ElapsedMilliseconds,
+                    goParameters = time, bestmove = choice, scorePerspective = "engine", analysis = engine.LastAnalysis });
                 var selected = position.LegalMoves().Where(m => m.ToUsi() == choice).ToArray();
                 var command = choice switch
                 {
@@ -174,6 +213,32 @@ internal static class CsaRemoteMatch
         {
             gameId, moves = moves.Count, result = record.Result?.Code, error = failure,
         }, new JsonSerializerOptions { WriteIndented = true }));
+        var recordRoot = Path.GetFullPath(settings.RecordDirectory ?? Path.Combine(settings.LogDirectory ?? Path.Combine("artifacts", "csa"), "Records"));
+        Directory.CreateDirectory(recordRoot);
+        var recordPath = Path.Combine(recordRoot, startedAt.ToString("yyyyMMdd-HHmmss-fff") + "-" + Guid.NewGuid().ToString("N") + ".shogi.json");
+        var temporary = recordPath + ".tmp";
+        var created = false;
+        try
+        {
+            await using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                created = true;
+                await JsonSerializer.SerializeAsync(file, new
+                {
+                    schemaVersion = 1, format = "oasisshogi-record", gameId, startedAt, gameStartedAt, endedAt = DateTimeOffset.Now,
+                    server = new { protocol = "CSA", settings.Host, settings.Port }, serverMetadata,
+                    ourSide, engine = engineMetadata, timeControl, moveDetails, decisions,
+                    termination = new { reason = terminationReason, signal = terminationSignal, source = record.Result?.Code is "error" or "interrupted" ? "connector" : "server" },
+                    initialSfen = sfen ?? "lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1",
+                    moves = moves.ToArray(), record.BlackPlayer, record.WhitePlayer,
+                    result = record.Result is null ? null : new { record.Result.Code, record.Result.Caption },
+                }, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
+            }
+            File.Move(temporary, recordPath);
+        }
+        finally { if (created && File.Exists(temporary)) File.Delete(temporary); }
+        recordSaved?.Invoke(recordPath);
+        Status("Game record saved: " + recordPath);
         Status($"Remote record saved: {Path.GetFullPath(folder)}");
         return record;
     }

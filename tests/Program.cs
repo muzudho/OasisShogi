@@ -1,6 +1,27 @@
 using System.Reflection;
 using OasisShogi.Rules;
 
+if (args is ["--analysis-usi"])
+{
+    var position = Position.Start();
+    while (Console.ReadLine() is { } command)
+    {
+        if (command == "usi") Console.WriteLine("id name Fixture engine v1.2\nid author Fixture author\nusiok");
+        if (command == "isready") Console.WriteLine("readyok");
+        if (command.StartsWith("position ")) position = Position.FromCommand(command.Split(' ')[1..]);
+        if (command.StartsWith("go "))
+        {
+            var move = position.LegalMoves().First().ToUsi();
+            Console.WriteLine("info depth 3 seldepth 5 time 10 nodes 100 nps 10000 score cp -25 pv " + move);
+            Console.WriteLine("info string private diagnostic path C:/private/secret-evaluation");
+            Console.WriteLine("bestmove " + move);
+        }
+        if (command == "quit") return;
+        Console.Out.Flush();
+    }
+    return;
+}
+if (args is ["--continuous-check"]) { await CsaContinuousChecks.Run((condition, label) => { if (!condition) throw new Exception(label); Console.WriteLine("PASS: " + label); }); return; }
 if (args is ["--random-usi"]) { UsiMatch.RandomEngine(); return; }
 if (args is ["--connector-host", .. var connectorArgs]) { Environment.ExitCode = await ConnectorHost.Run(connectorArgs); return; }
 if (args is ["--launch-fixture", var capturedLaunch])
@@ -83,3 +104,5 @@ Environment.SetEnvironmentVariable("OASIS_TEST_ENGINE_MODE", null);
 await CsaChecks.Run(Check);
 await ConnectorHostChecks.Run(Check);
 await UsiLaunchChecks.Run(Check);
+
+await CsaContinuousChecks.Run(Check);

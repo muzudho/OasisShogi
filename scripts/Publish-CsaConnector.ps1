@@ -1,10 +1,13 @@
 param([string]$Runtime = 'win-x64')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
-$name = "CSA-Connector-v1.3.0-$Runtime"
+$project = Join-Path $repo 'connectors/CsaConnector/OasisShogi.CsaConnector.csproj'
+[xml]$projectXml = Get-Content -Raw -LiteralPath $project
+$version = [string]$projectXml.Project.PropertyGroup.Version
+$name = "CSA-Connector-v$version-$Runtime"
 $destination = Join-Path $repo "artifacts/$name"
 if (Test-Path -LiteralPath $destination) { throw "Output already exists: $destination" }
-dotnet publish (Join-Path $repo 'connectors/CsaConnector/OasisShogi.CsaConnector.csproj') -c Release -r $Runtime --self-contained true -o $destination
+dotnet publish $project -c Release -r $Runtime --self-contained true -o $destination
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
 if (Get-ChildItem -LiteralPath $destination -Recurse -Filter '*.local.json') { throw 'Personal configuration must not be packaged' }
 $zip = "$destination.zip"

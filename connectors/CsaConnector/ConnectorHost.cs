@@ -42,16 +42,22 @@ internal static class ConnectorHost
             }
             if (args is ["--help"] or [])
             {
-                Console.WriteLine("CSA Connector 1.1.0\n--connector-info\n--init-config <file.local.json>\n--check --config <file.local.json>\n--play --config <file.local.json>\n--stdio\nOptional: --parent-process-id <pid> --parent-process-start-time <UTC ticks>");
+                Console.WriteLine($"CSA Connector {PackageVersion()}\n--connector-info\n--init-config <file.local.json>\n--check --config <file.local.json>\n--play --config <file.local.json>\n--play-continuous --config <file.local.json>\n--stdio\nOptional: --parent-process-id <pid> --parent-process-start-time <UTC ticks>");
                 return 0;
             }
             if (args is ["--init-config", var created]) { CsaSettings.CreateLocal(created); return 0; }
             if (args is ["--stdio"]) return await Serve(Console.In, Console.Out, stop.Token);
             var config = Option("--config");
-            if (config is null || args.Count != 1 || args[0] is not ("--check" or "--play"))
+            if (config is null || args.Count != 1 || args[0] is not ("--check" or "--play" or "--play-continuous"))
                 throw new FormatException("Use --help for CSA Connector commands.");
             var settings = LoadSettings(config);
             if (args[0] == "--check") { await CsaConnection.Probe(settings, stop.Token); return 0; }
+            if (args[0] == "--play-continuous")
+            {
+                var outcome = await PlayContinuous(settings, (_, _) => { }, (_, _, _) => { },
+                    count => Console.WriteLine($"{count} game(s) finished; waiting for next game"), stop.Token);
+                return outcome == "error" ? 1 : 130;
+            }
             var record = await CsaRemoteMatch.Run(settings, cancellation: stop.Token);
             return record.Result?.Code == "error" ? 1 : record.Result?.Code == "interrupted" ? 130 : 0;
         }
@@ -79,6 +85,9 @@ internal static class ConnectorHost
             LogDirectory = settings.LogDirectory is null
                 ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OasisShogi", "CsaConnector", "Logs")
                 : Path.GetFullPath(settings.LogDirectory, directory),
+            RecordDirectory = settings.RecordDirectory is null
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OasisShogi", "CsaConnector", "Records")
+                : Path.GetFullPath(settings.RecordDirectory, directory),
         };
     }
 
@@ -93,7 +102,7 @@ internal static class ConnectorHost
                 output.Flush();
             }
         }
-        Emit("ready", null, new { transport = Transport, version = "1.1.0" });
+        Emit("ready", null, new { transport = Transport, version = PackageVersion() });
         Task? operation = null;
         CancellationTokenSource? operationStop = null;
         try
@@ -129,7 +138,7 @@ internal static class ConnectorHost
                         Emit("response", request.RequestId, new { ok = true });
                         continue;
                     }
-                    if (request.Method != "start" || request.Mode is not ("check" or "play") || request.ConfigPath is null)
+                    if (request.Method != "start" || request.Mode is not ("check" or "play" or "play-continuous") || request.ConfigPath is null)
                     { Emit("error", request.RequestId, new { code = "unsupported-method-or-mode" }); continue; }
                     var settings = LoadSettings(request.ConfigPath);
                     operationStop?.Dispose();
@@ -146,9 +155,19 @@ internal static class ConnectorHost
                                 await CsaConnection.Probe(settings, token, Status);
                                 Emit("completed", request.RequestId, new { ok = true, result = "connected" });
                             }
+                            else if (request.Mode == "play-continuous")
+                            {
+                                var result = await PlayContinuous(settings,
+                                    (record, number) => Emit("state", request.RequestId, Snapshot(record, number)),
+                                    (record, number, code) => Emit("gameCompleted", request.RequestId, new { gameNumber = number, result = code, caption = record.Result?.Caption }),
+                                    count => Emit("waiting", request.RequestId, new { completedGames = count, message = "waiting for next game" }), token, Status,
+                                    path => Emit("recordSaved", request.RequestId, new { path }));
+                                Emit("completed", request.RequestId, new { ok = false, result });
+                            }
                             else
                             {
-                                var result = await CsaRemoteMatch.Run(settings, record => Emit("state", request.RequestId, Snapshot(record)), token, Status);
+                                var result = await CsaRemoteMatch.Run(settings, record => Emit("state", request.RequestId, Snapshot(record)), token, Status,
+                                    path => Emit("recordSaved", request.RequestId, new { path }));
                                 Emit("completed", request.RequestId, new { ok = result.Result?.Code is not ("error" or "interrupted"), result = result.Result?.Code });
                             }
                         }
@@ -173,11 +192,37 @@ internal static class ConnectorHost
         return 0;
     }
 
-    private static object Snapshot(BoardRecord record)
+    internal static async Task<string> PlayContinuous(CsaSettings settings, Action<BoardRecord, int> progress,
+        Action<BoardRecord, int, string> finished, Action<int> waiting, CancellationToken cancellation, Action<string>? status = null, Action<string>? recordSaved = null)
+    {
+        var count = 0;
+        while (true)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var number = count + 1;
+            var record = await CsaRemoteMatch.Run(settings, snapshot => progress(snapshot, number), cancellation, status, recordSaved);
+            var code = record.Result?.Code ?? "error";
+            if (code is "error" or "interrupted") return code;
+            count++;
+            finished(record, count, code);
+            waiting(count);
+            // Each Floodgate game owns a separate login/session. Do not hammer the server between rounds.
+            await Task.Delay(TimeSpan.FromSeconds(5), cancellation);
+        }
+    }
+
+    private static string PackageVersion()
+    {
+        using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "connector.json")));
+        return manifest.RootElement.GetProperty("version").GetString() ?? "unknown";
+    }
+
+    private static object Snapshot(BoardRecord record, int gameNumber = 1)
     {
         var frame = record.Frames[^1];
         return new
         {
+            gameNumber,
             moveNumber = record.Frames.Count - 1, frame.BlackToPlay, frame.LastMove,
             pieces = frame.Pieces.Select(piece => piece.Symbol == '\0' ? "" : (piece.Promoted ? "+" : "") + piece.Symbol).ToArray(),
             frame.Hands, record.BlackPlayer, record.WhitePlayer,
