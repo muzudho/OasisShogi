@@ -1,7 +1,7 @@
 param([string]$Runtime = 'win-x64')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
-$name = "CSA-Connector-v1.2.0-$Runtime"
+$name = "CSA-Connector-v1.3.0-$Runtime"
 $destination = Join-Path $repo "artifacts/$name"
 if (Test-Path -LiteralPath $destination) { throw "Output already exists: $destination" }
 dotnet publish (Join-Path $repo 'connectors/CsaConnector/OasisShogi.CsaConnector.csproj') -c Release -r $Runtime --self-contained true -o $destination
