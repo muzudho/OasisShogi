@@ -8,11 +8,14 @@ internal sealed class UsiEngine : IAsyncDisposable
     private readonly Process process;
     private readonly Action<string> log;
     private readonly Task stderr;
+    private readonly IReadOnlyDictionary<string, string> options;
     public string Name { get; private set; }
 
-    public UsiEngine(string executable, Action<string> log)
+    public UsiEngine(string executable, Action<string> log, string arguments = "", string? workingDirectory = null,
+        IReadOnlyDictionary<string, string>? options = null)
     {
         this.log = log;
+        this.options = options ?? new Dictionary<string, string>();
         Name = executable == "random" ? "Oasis Random" : Path.GetFileNameWithoutExtension(executable);
         var start = new ProcessStartInfo
         {
@@ -21,20 +24,23 @@ internal sealed class UsiEngine : IAsyncDisposable
         };
         if (executable == "random")
         {
-            start.FileName = "dotnet";
-            start.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
+            var assembly = Assembly.GetExecutingAssembly().Location;
+            var host = Environment.ProcessPath;
+            if (host is not null && Path.GetFileNameWithoutExtension(host) == Path.GetFileNameWithoutExtension(assembly))
+                start.FileName = host;
+            else { start.FileName = "dotnet"; start.ArgumentList.Add(assembly); }
             start.ArgumentList.Add("--random-usi");
         }
         else
         {
             var path = Path.GetFullPath(executable);
-            start.WorkingDirectory = Path.GetDirectoryName(path)!;
+            start.WorkingDirectory = string.IsNullOrWhiteSpace(workingDirectory) ? Path.GetDirectoryName(path)! : Path.GetFullPath(workingDirectory);
             if (Path.GetExtension(path).Equals(".dll", StringComparison.OrdinalIgnoreCase))
             {
                 start.FileName = "dotnet";
-                start.ArgumentList.Add(path);
+                start.Arguments = "\"" + path + "\" " + arguments;
             }
-            else start.FileName = path;
+            else { start.FileName = path; start.Arguments = arguments; }
         }
         process = new Process { StartInfo = start };
         try { process.Start(); }
@@ -79,6 +85,12 @@ internal sealed class UsiEngine : IAsyncDisposable
     {
         await Send("usi");
         await ReadUntil(line => line == "usiok", TimeSpan.FromSeconds(120), cancellation);
+        foreach (var option in options)
+        {
+            if (string.IsNullOrWhiteSpace(option.Key) || option.Key.Any(char.IsControl) || option.Value.Any(char.IsControl))
+                throw new FormatException("Invalid USI option.");
+            await Send("setoption name " + option.Key + " value " + option.Value);
+        }
         await Send("isready");
         await ReadUntil(line => line == "readyok", TimeSpan.FromSeconds(120), cancellation);
         await Send("usinewgame");

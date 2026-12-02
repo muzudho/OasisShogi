@@ -3,6 +3,19 @@ using OasisShogi.Rules;
 
 if (args is ["--random-usi"]) { UsiMatch.RandomEngine(); return; }
 if (args is ["--connector-host", .. var connectorArgs]) { Environment.ExitCode = await ConnectorHost.Run(connectorArgs); return; }
+if (args is ["--launch-fixture", var capturedLaunch])
+{
+    File.WriteAllText(capturedLaunch, System.Text.Json.JsonSerializer.Serialize(new { directory = Environment.CurrentDirectory, arguments = args } ) + "\n");
+    while (Console.ReadLine() is { } command)
+    {
+        if (command == "usi") Console.WriteLine("id name Launch fixture\nusiok");
+        if (command.StartsWith("setoption ")) File.AppendAllText(capturedLaunch, command + "\n");
+        if (command == "isready") Console.WriteLine("readyok");
+        if (command == "quit") return;
+        Console.Out.Flush();
+    }
+    return;
+}
 if (args.Length == 0)
 {
     var count = 0;
@@ -69,3 +82,4 @@ using (var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(
 Environment.SetEnvironmentVariable("OASIS_TEST_ENGINE_MODE", null);
 await CsaChecks.Run(Check);
 await ConnectorHostChecks.Run(Check);
+await UsiLaunchChecks.Run(Check);

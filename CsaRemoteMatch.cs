@@ -27,7 +27,8 @@ internal static class CsaRemoteMatch
         Task? keepAlive = null;
         try
         {
-            await using var engine = new UsiEngine(settings.Engine, line => Log("USI " + line));
+            await using var engine = new UsiEngine(settings.Engine, line => Log("USI " + line),
+                settings.EngineArguments, settings.EngineWorkingDirectory, settings.EngineOptions);
             // Start and warm the engine before entering the matchmaking queue.
             await engine.Initialize(cancellation);
             await connection.Login(cancellation);

@@ -11,6 +11,9 @@ internal sealed class CsaSettings
     public string Username { get; init; } = "KifuwarabeMaple";
     public string Password { get; init; } = "";
     public string Engine { get; init; } = "random";
+    public string EngineArguments { get; init; } = "";
+    public string? EngineWorkingDirectory { get; init; }
+    public Dictionary<string, string> EngineOptions { get; init; } = new();
     public string? LogDirectory { get; init; }
     public int ConnectTimeoutSeconds { get; init; } = 30;
     public int ResponseTimeoutSeconds { get; init; } = 120;
@@ -31,6 +34,9 @@ internal sealed class CsaSettings
             Password.Any(c => c < '!' || c > '~') || string.IsNullOrWhiteSpace(Engine) ||
             ConnectTimeoutSeconds is < 1 or > 300 || ResponseTimeoutSeconds is < 1 or > 600)
             throw new FormatException("Invalid CSA settings (host, port, username, password, engine, or timeout). Password values are not logged.");
+        if (EngineArguments is null || EngineArguments.Any(c => c is '\r' or '\n' or '\0') || EngineOptions is null ||
+            EngineOptions.Any(pair => string.IsNullOrWhiteSpace(pair.Key) || pair.Key.Any(char.IsControl) || pair.Value is null || pair.Value.Any(char.IsControl)))
+            throw new FormatException("Invalid USI launch settings or options.");
     }
 
     private static void RequireLocalPath(string path)

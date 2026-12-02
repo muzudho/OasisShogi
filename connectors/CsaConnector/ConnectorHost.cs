@@ -42,7 +42,7 @@ internal static class ConnectorHost
             }
             if (args is ["--help"] or [])
             {
-                Console.WriteLine("CSA Connector 1.0.0\n--connector-info\n--init-config <file.local.json>\n--check --config <file.local.json>\n--play --config <file.local.json>\n--stdio\nOptional: --parent-process-id <pid> --parent-process-start-time <UTC ticks>");
+                Console.WriteLine("CSA Connector 1.1.0\n--connector-info\n--init-config <file.local.json>\n--check --config <file.local.json>\n--play --config <file.local.json>\n--stdio\nOptional: --parent-process-id <pid> --parent-process-start-time <UTC ticks>");
                 return 0;
             }
             if (args is ["--init-config", var created]) { CsaSettings.CreateLocal(created); return 0; }
@@ -73,6 +73,8 @@ internal static class ConnectorHost
         {
             Host = settings.Host, Port = settings.Port, Username = settings.Username, Password = settings.Password,
             Engine = settings.Engine == "random" ? "random" : Path.GetFullPath(settings.Engine, directory),
+            EngineArguments = settings.EngineArguments, EngineOptions = new(settings.EngineOptions),
+            EngineWorkingDirectory = string.IsNullOrWhiteSpace(settings.EngineWorkingDirectory) ? null : Path.GetFullPath(settings.EngineWorkingDirectory, directory),
             ConnectTimeoutSeconds = settings.ConnectTimeoutSeconds, ResponseTimeoutSeconds = settings.ResponseTimeoutSeconds,
             LogDirectory = settings.LogDirectory is null
                 ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OasisShogi", "CsaConnector", "Logs")
@@ -91,7 +93,7 @@ internal static class ConnectorHost
                 output.Flush();
             }
         }
-        Emit("ready", null, new { transport = Transport, version = "1.0.0" });
+        Emit("ready", null, new { transport = Transport, version = "1.1.0" });
         Task? operation = null;
         CancellationTokenSource? operationStop = null;
         try
