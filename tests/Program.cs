@@ -23,7 +23,7 @@ if (args is ["--analysis-usi"])
 }
 if (args is ["--continuous-check"]) { await CsaContinuousChecks.Run((condition, label) => { if (!condition) throw new Exception(label); Console.WriteLine("PASS: " + label); }); return; }
 if (args is ["--random-usi"]) { UsiMatch.RandomEngine(); return; }
-if (args is ["--connector-host", .. var connectorArgs]) { Environment.ExitCode = await ConnectorHost.Run(connectorArgs); return; }
+if (args is ["--connector-host", .. var connectorArgs]) { Environment.ExitCode = await ConnectorHost.Run(connectorArgs, TimeSpan.FromSeconds(1)); return; }
 if (args is ["--launch-fixture", var capturedLaunch])
 {
     File.WriteAllText(capturedLaunch, System.Text.Json.JsonSerializer.Serialize(new { directory = Environment.CurrentDirectory, arguments = args } ) + "\n");

@@ -112,7 +112,15 @@ internal static class CsaRemoteMatch
             {
                 line = await connection.Read(cancellation);
                 if (line.StartsWith("START:", StringComparison.Ordinal)) { started = true; gameStartedAt = DateTimeOffset.Now; Status("playing"); }
-                else if (line.StartsWith("REJECT:", StringComparison.Ordinal)) throw new IOException("CSA pairing was rejected.");
+                else if (line.StartsWith("REJECT:", StringComparison.Ordinal))
+                {
+                    if (started) throw new IOException("CSA pairing was rejected after START.");
+                    record = record with { Result = new("pairing-rejected") };
+                    terminationReason = "pairing-rejected-before-start";
+                    terminationSignal = settings.Redact(line);
+                    Status("pairing rejected before START");
+                    break;
+                }
                 else if (line.Length >= 7 && line[0] is '+' or '-')
                 {
                     try { ConfirmMove(line); awaitingEcho = false; }
@@ -166,16 +174,21 @@ internal static class CsaRemoteMatch
                 await connection.Send(command, cancellation);
                 awaitingEcho = true;
             }
-            var outcome = record.Result.Code switch
+            if (record.Result.Code != "pairing-rejected")
             {
-                "black-win" or "white-illegal-loss" => ourBlack ? "win" : "lose",
-                "white-win" or "black-illegal-loss" => ourBlack ? "lose" : "win", _ => "draw",
-            };
-            await engine.Send("gameover " + outcome);
-            Status("finished: " + record.Result.Caption);
-            // Floodgate may close the session itself after a game.
-            try { await connection.Logout(cancellation); }
-            catch (IOException) { Log("Server closed the connection after game end."); }
+                var outcome = record.Result.Code switch
+                {
+                    "black-win" or "white-illegal-loss" => ourBlack ? "win" : "lose",
+                    "white-win" or "black-illegal-loss" => ourBlack ? "lose" : "win", _ => "draw",
+                };
+                await engine.Send("gameover " + outcome);
+                Status("finished: " + record.Result.Caption);
+                // Floodgate may close the session itself after a game.
+                try { await connection.Logout(cancellation); }
+                catch (IOException) { Log("Server closed the connection after game end."); }
+            }
+            // A rejected pairing never started: no gameover or LOGOUT exchange is needed.
+            // Disposal closes this session before the continuous host attempts a fresh login.
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {

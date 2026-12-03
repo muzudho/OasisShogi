@@ -15,7 +15,7 @@ OasisShogi の CSA 通信・USI エンジン実行を独立したプロセスで
 
 `--check` はログイン・ログアウトだけを行い、対局待ちには入りません。
 `--play` は１対局を行います。`engine` が `random` なら内蔵のランダム USI エンジン、パスなら外部 USI エンジンを起動します。
-`--play-continuous` は正常終了した対局の棋譜を保存し、５秒後に再ログインして次の対局を待ちます。STOP / Ctrl+C で停止でき、通信・エンジンエラー時は自動再試行しません。
+`--play-continuous` は正常終了した対局の棋譜を保存し、３０秒後に再ログインして次の対局を待ちます。STOP / Ctrl+C で停止でき、START 前の REJECT は対局成立取り消しとして記録し、終了局数に加えず３０秒後に再ログインします。通信・エンジンエラーや START 後の REJECT は停止します。
 外部エンジンの相対パスは設定ファイルのあるフォルダーを基準に解決します。
 v1.2.0 では `engineArguments`（起動引数）、`engineWorkingDirectory`（作業フォルダー）、`engineOptions`（USI オプションの名前と文字列値）も指定できます。USI オプションは `usiok` の後、`isready` の前に `setoption` で渡します。
 相対の作業フォルダーは設定ファイルのあるフォルダーを基準に解決します。無指定の場合は実行ファイルのあるフォルダーを使います。
@@ -23,7 +23,7 @@ Ctrl+C で終了します。通信ログと閲覧用 `review.json` の既定保�
 
 ## 分析記事用棋譜
 
-１局ごとに一意な `*.shogi.json`（`format: oasisshogi-record`, `schemaVersion: 1`）を保存します。KIF ではなく、分析情報を含む独自 JSON です。中断・エラー時も取得済みの局面を残します。
+１局ごとに一意な `*.shogi.json`（`format: oasisshogi-record`, `schemaVersion: 1`）を保存します。KIF ではなく、分析情報を含む独自 JSON です。中断・エラー時も取得済みの局面を残します。開始前に取り消された組み合わせは result.code が pairing-rejected、gameStartedAt が null になります。これは対局済み棋譜・勝敗として集計しません。
 
 - `gameId`、開始・終了日時（時差付き）、サーバー、サーバーが通知した対局名・対局条件・レーティング等。
 - `blackPlayer` / `whitePlayer`、`ourSide`、`initialSfen`、USI 表記の全着手 `moves`、結果、終了理由。

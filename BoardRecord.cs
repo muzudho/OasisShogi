@@ -147,6 +147,7 @@ internal sealed record GameResult(string Code)
         "move-limit" => "引き分け（512手）",
         "draw" => "引き分け",
         "interrupted" => "対局中断",
+        "pairing-rejected" => "対局成立取り消し（開始前）",
         "black-illegal-loss" => "先手の反則負け",
         "white-illegal-loss" => "後手の反則負け",
         "error" => "何らかのエラー",

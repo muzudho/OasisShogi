@@ -7,7 +7,9 @@ internal static class ConnectorHost
     public const string Transport = "game-oasis.csa-stdio.v1";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public static async Task<int> Run(string[] arguments)
+    internal static readonly TimeSpan DefaultSessionDelay = TimeSpan.FromSeconds(30);
+
+    public static async Task<int> Run(string[] arguments, TimeSpan? sessionDelay = null)
     {
         if (arguments is ["--random-usi"]) { UsiMatch.RandomEngine(); return 0; }
         using var stop = new CancellationTokenSource();
@@ -46,7 +48,7 @@ internal static class ConnectorHost
                 return 0;
             }
             if (args is ["--init-config", var created]) { CsaSettings.CreateLocal(created); return 0; }
-            if (args is ["--stdio"]) return await Serve(Console.In, Console.Out, stop.Token);
+            if (args is ["--stdio"]) return await Serve(Console.In, Console.Out, stop.Token, sessionDelay);
             var config = Option("--config");
             if (config is null || args.Count != 1 || args[0] is not ("--check" or "--play" or "--play-continuous"))
                 throw new FormatException("Use --help for CSA Connector commands.");
@@ -55,7 +57,7 @@ internal static class ConnectorHost
             if (args[0] == "--play-continuous")
             {
                 var outcome = await PlayContinuous(settings, (_, _) => { }, (_, _, _) => { },
-                    count => Console.WriteLine($"{count} game(s) finished; waiting for next game"), stop.Token);
+                    count => Console.WriteLine($"{count} game(s) finished; waiting for next game"), stop.Token, sessionDelay: sessionDelay);
                 return outcome == "error" ? 1 : 130;
             }
             var record = await CsaRemoteMatch.Run(settings, cancellation: stop.Token);
@@ -91,7 +93,7 @@ internal static class ConnectorHost
         };
     }
 
-    internal static async Task<int> Serve(TextReader input, TextWriter output, CancellationToken cancellation)
+    internal static async Task<int> Serve(TextReader input, TextWriter output, CancellationToken cancellation, TimeSpan? sessionDelay = null)
     {
         var outputLock = new object();
         void Emit(string kind, string? requestId, object? data = null)
@@ -161,7 +163,7 @@ internal static class ConnectorHost
                                     (record, number) => Emit("state", request.RequestId, Snapshot(record, number)),
                                     (record, number, code) => Emit("gameCompleted", request.RequestId, new { gameNumber = number, result = code, caption = record.Result?.Caption }),
                                     count => Emit("waiting", request.RequestId, new { completedGames = count, message = "waiting for next game" }), token, Status,
-                                    path => Emit("recordSaved", request.RequestId, new { path }));
+                                    path => Emit("recordSaved", request.RequestId, new { path }), sessionDelay);
                                 Emit("completed", request.RequestId, new { ok = false, result });
                             }
                             else
@@ -193,7 +195,7 @@ internal static class ConnectorHost
     }
 
     internal static async Task<string> PlayContinuous(CsaSettings settings, Action<BoardRecord, int> progress,
-        Action<BoardRecord, int, string> finished, Action<int> waiting, CancellationToken cancellation, Action<string>? status = null, Action<string>? recordSaved = null)
+        Action<BoardRecord, int, string> finished, Action<int> waiting, CancellationToken cancellation, Action<string>? status = null, Action<string>? recordSaved = null, TimeSpan? sessionDelay = null)
     {
         var count = 0;
         while (true)
@@ -203,11 +205,14 @@ internal static class ConnectorHost
             var record = await CsaRemoteMatch.Run(settings, snapshot => progress(snapshot, number), cancellation, status, recordSaved);
             var code = record.Result?.Code ?? "error";
             if (code is "error" or "interrupted") return code;
-            count++;
-            finished(record, count, code);
+            if (code != "pairing-rejected")
+            {
+                count++;
+                finished(record, count, code);
+            }
             waiting(count);
             // Each Floodgate game owns a separate login/session. Do not hammer the server between rounds.
-            await Task.Delay(TimeSpan.FromSeconds(5), cancellation);
+            await Task.Delay(sessionDelay ?? DefaultSessionDelay, cancellation);
         }
     }
 
