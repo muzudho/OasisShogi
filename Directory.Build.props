@@ -1,0 +1,1 @@
+<Project><PropertyGroup><GameOasisRoot Condition="'$(GameOasisRoot)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../KifuwarabeGo2026'))</GameOasisRoot></PropertyGroup></Project>

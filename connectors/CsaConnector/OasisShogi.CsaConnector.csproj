@@ -8,6 +8,7 @@
     <AssemblyName>OasisShogi.CsaConnector</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../OasisShogi.Connectors.Csa.Gui/OasisShogi.Connectors.Csa.Gui.csproj" />
     <Compile Include="../../BoardRecord.cs" Link="Core/BoardRecord.cs" />
     <Compile Include="../../ShogiRules.cs" Link="Core/ShogiRules.cs" />
     <Compile Include="../../UsiMatch.cs" Link="Core/UsiMatch.cs" />

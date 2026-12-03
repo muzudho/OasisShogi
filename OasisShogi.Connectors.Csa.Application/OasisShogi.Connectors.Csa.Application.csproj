@@ -1,0 +1,3 @@
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><Version>4.5.1</Version><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup><ItemGroup><ProjectReference Include="$(GameOasisRoot)/KifuwarabeGo2026.GameOasis.Application/KifuwarabeGo2026.GameOasis.Application.csproj" /></ItemGroup><ItemGroup><ProjectReference Include="$(GameOasisRoot)/KifuwarabeGo2026.GameOasis.Storage/KifuwarabeGo2026.GameOasis.Storage.csproj" /></ItemGroup><ItemGroup><EmbeddedResource Include="UniversalForms/*.json" /></ItemGroup>
+<ItemGroup><ProjectReference Include="$(GameOasisRoot)/GameOasis.Shared/GameOasis.Shared.csproj" /></ItemGroup>
+</Project>

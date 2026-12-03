@@ -122,3 +122,20 @@ dotnet run -- --launch-request examples/review-launch.json --contract-smoke
 
 Game Oasis 側からの起動登録、人間の着手入力によるローカル対局、リモート対局の設定GUIは今後の実装項目です。棋譜表示は渡された指し手列を再生します。評価値折れ線グラフは Game Oasis 側の機能を利用する方針です。
 
+
+## ゲームオアシスとのソース分離
+
+CSA の画面・接続設定・実行ブリッジは、このリポジトリーの OasisShogi.Connectors.Csa.Application と OasisShogi.Connectors.Csa.Gui にあります。前者の CsaEngineSelector は共有 EngineSelector へエントリーを投影し、後者の CsaConnectorGuiModule がプラットフォームの IConnectorGuiModule を実装します。USI切替ラッパーも OasisShogi.Tools.UsiEngineSwitch に移動しました。
+
+ゲームオアシス本体はこれらを参照せず、登録した connector.json の guiModule から外部GUIを読み込みます。CSA Connector の publish 出力にはGUIも含めます。対応する本体とコネクターパッケージが必要で、既に起動中のアプリはソースの移動では変更されません。
+
+共有ライブラリーは、隣の KifuwarabeGo2026 チェックアウトを既定で参照します。別の場所に置いた場合は GameOasisRoot を指定します。
+
+```powershell
+dotnet build OasisShogi.slnx -c Release -p:GameOasisRoot=D:/path/to/KifuwarabeGo2026
+dotnet run --project OasisShogi.Tests.GameOasis -c Release
+# publish済みCSAパッケージのGUIロードを確認
+ dotnet run --project OasisShogi.Tests.GameOasis -c Release -- --gui-module artifacts/csa-gui-package-check
+```
+
+CSA / USI の将来用アダプター枠も OasisShogi.FormalAdapter.Csa / OasisShogi.FormalAdapter.Usi としてこちらに置きます。現在の通信実装そのものは CsaConnection.cs / UsiMatch.cs です。

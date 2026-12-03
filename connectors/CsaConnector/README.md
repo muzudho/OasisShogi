@@ -59,3 +59,8 @@ kind は `ready`, `response`, `status`, `state`, `gameCompleted`, `waiting`, `re
 state は盤面81マス・持ち駒・手番・手数・対局者・結果のスナップショットです。
 stop は実行中の操作を取り消し、goodbye と標準入力の EOF は操作を取り消して終了します。
 `--parent-process-id` と `--parent-process-start-time`（UTC ticks）を両方指定すると親の終了時にも停止します。
+
+## 外部 GUI モジュール
+
+この開発版は connector.json の guiModule で OasisShogi.Connectors.Csa.Gui.dll の CsaConnectorGuiModule を宣言します。ゲームオアシス本体に将棋コードを含めず、コネクターパッケージ側から接続先選択・EngineSelector・接続・盤面表示を提供します。
+API v1対応の本体と一式のpublish出力を使用してください。ロード済みGUIの更新はロビーの再起動後に反映します。旧本体はマニフェストの追加項目を無視して従来の画面を使用します。

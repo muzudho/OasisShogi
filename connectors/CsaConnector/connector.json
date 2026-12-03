@@ -6,6 +6,11 @@
   "executable": "OasisShogi.CsaConnector.exe",
   "protocol": "CSA",
   "transport": "game-oasis.csa-stdio.v1",
+  "guiModule": {
+    "apiVersion": 1,
+    "assembly": "OasisShogi.Connectors.Csa.Gui.dll",
+    "type": "OasisShogi.Connectors.Csa.Gui.CsaConnectorGuiModule"
+  },
   "gameIds": ["io.github.muzudho.kifuwarabego2026.games.shogi"],
   "capabilities": ["connection-check", "usi-player", "game-notifications", "stop", "parent-watch", "continuous-play", "json-records", "engine-launch-settings", "usi-options"],
   "configuration": {

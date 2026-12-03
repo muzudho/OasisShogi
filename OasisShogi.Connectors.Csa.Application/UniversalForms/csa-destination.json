@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "id": "csa-destination",
+  "fields": [
+    {
+      "id": "DisplayName",
+      "label": "名前",
+      "type": "string",
+      "required": true
+    },
+    {
+      "id": "Host",
+      "label": "ホスト",
+      "type": "string",
+      "required": true
+    },
+    {
+      "id": "Port",
+      "label": "ポート",
+      "type": "integer",
+      "required": true,
+      "minimum": 1,
+      "maximum": 65535
+    },
+    {
+      "id": "Username",
+      "label": "ログイン名",
+      "type": "string",
+      "required": true
+    },
+    {
+      "id": "Password",
+      "label": "パスワード",
+      "type": "string",
+      "secret": true,
+      "required": true
+    },
+    {
+      "id": "Note",
+      "label": "メモ",
+      "type": "string"
+    },
+    {
+      "id": "ConnectTimeoutSeconds",
+      "label": "接続待ち（秒）",
+      "type": "integer",
+      "required": true,
+      "minimum": 1,
+      "maximum": 300
+    },
+    {
+      "id": "ResponseTimeoutSeconds",
+      "label": "応答待ち（秒）",
+      "type": "integer",
+      "required": true,
+      "minimum": 1,
+      "maximum": 600
+    }
+  ]
+}
