@@ -1,6 +1,7 @@
 namespace OasisShogi.Connectors.Csa.Application;
 
 using System.Text.Json;
+using GameOasis.Shared.EngineSelector;
 using KifuwarabeGo2026.GameOasis.Application.Profiles;
 
 public sealed class CsaConnectionSession
@@ -109,7 +110,9 @@ public sealed class CsaConnectionSession
         CsaConnectionProfile.ValidateCredentials(username, password);
         var engine = play ? Engine?.ExecutablePath ?? selected.ImportedEngine : "random";
         if (string.IsNullOrWhiteSpace(engine)) throw new InvalidDataException("登録済みエントリーを選択してください。");
-        if (engine != "random" && !File.Exists(engine)) throw new FileNotFoundException("エンジンの実行ファイルが見つかりません。");
+        if (engine != "random")
+            engine = new EngineLaunchConfiguration(engine, null, "").ResolveExecutable()
+                ?? throw new FileNotFoundException("エンジンの実行ファイルが見つかりません。");
         var args = play ? Engine?.Arguments ?? selected.ImportedEngineArguments : "";
         var directory = play ? Engine?.WorkingDirectoryStr ?? selected.ImportedEngineWorkingDirectory : null;
         var options = play && Entry is not null ? new Dictionary<string, string>(Entry.EngineOptionOverrides) : new Dictionary<string, string>();

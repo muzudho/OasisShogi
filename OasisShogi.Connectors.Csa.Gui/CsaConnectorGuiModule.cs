@@ -2,6 +2,7 @@ namespace OasisShogi.Connectors.Csa.Gui;
 using GameOasis.Shared.Gui.Connectors;
 using GameOasis.Shared.Connectors;
 using GameOasis.Shared.Gui.EngineSelector;
+using GameOasis.Shared.EngineSelector;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 using OasisShogi.Connectors.Csa.Application;
@@ -10,7 +11,7 @@ using StationeryUI.MonoGame.Controls;
 using System.Text.Json;
 
 /// <summary>External GUI entry point; the platform supplies only neutral services.</summary>
-public sealed class CsaConnectorGuiModule : IConnectorGuiModule
+public sealed partial class CsaConnectorGuiModule : IConnectorGuiModule
 {
     private ConnectorGuiContext _host = null!;
     private const string Csa = "csa";
@@ -25,10 +26,10 @@ public sealed class CsaConnectorGuiModule : IConnectorGuiModule
     public void Initialize(ConnectorGuiContext context)
     {
         _host=context;
-        context.RegisterConnection(Csa,CsaActivity,async()=>{_csaConnectorProcess.Stop();while(_csaConnectorProcess.IsRunning)await Task.Delay(40).ConfigureAwait(false);},()=>{_csaConnectorProcess.Dispose();CleanupCsaRunConfiguration();});
+        context.RegisterConnection(Csa,CsaActivity,async()=>{_csaConnectorProcess.Stop();while(_csaConnectorProcess.IsRunning)await Task.Delay(40).ConfigureAwait(false);},()=>{_csaProtocolCheck?.Cancellation.Cancel();_csaConnectorProcess.Dispose();CleanupCsaRunConfiguration();});
     }
     public void Open()=>OpenCsaConnector();
-    public void Hide(){EndCsaField();CloseCsaEngineSelector();_csaWatching=false;_isCsaConnectorOpen=false;}
+    public void Hide(){_csaProtocolCheck?.Cancellation.Cancel();EndCsaField();CloseCsaEngineSelector();_csaWatching=false;_isCsaConnectorOpen=false;}
     public bool OpenConnection(string id,bool watch)
     {
         if(id!=Csa)return false;
@@ -79,7 +80,7 @@ public sealed class CsaConnectorGuiModule : IConnectorGuiModule
         _csaUi?.SetRegistrations(
             _host.Entries().Select(e => new EntryProfile { Id=e.Id, DisplayName=e.Name, Kind=e.IsComputer ? EntryProfileKind.Computer : EntryProfileKind.Human,
                 EngineProfileId=e.EngineId, EngineOptionOverrides=new(e.Options), ClientIdentityProfileIds=e.IdentityIds.ToList() }),
-            _host.Engines().Select(e => new EngineRegistration { Id=e.Id, DisplayName=e.Name, ExecutablePath=e.Executable, WorkingDirectoryStr=e.Directory ?? "", Arguments=e.Arguments }),
+            _host.Engines().Select(ToRegistration),
             _host.Identities().Select(e => new ClientIdentityProfile { Id=e.Id, DisplayName=e.Name, ConnectionProfileId=e.DestinationId ?? "", LoginName=e.Login, LoginPass=e.Password }));
     }
 
@@ -143,26 +144,58 @@ public sealed class CsaConnectorGuiModule : IConnectorGuiModule
         catch (Exception error) when (CsaUiError(error)) { state.Message = error.Message; _host.Log("CSA connector action failed", error.GetType().Name); }
     }
 
-    private void OpenCsaEngineSelector()
+    private static EngineRegistration ToRegistration(ConnectorEngine engine)
+    {
+        return new EngineRegistration
+        {
+            Id = engine.Id, DisplayName = engine.Name, ExecutablePath = engine.Executable,
+            WorkingDirectoryStr = engine.Directory ?? "", Arguments = engine.Arguments,
+            VerifiedEngineProtocols = engine.VerifiedEngineProtocols is { } protocols ? new(protocols) : null
+        };
+    }
+
+    private void OpenCsaEngineSelector(string? inspectId = null)
     {
         if (_csaUi is null || _csaConnectorProcess.IsRunning) return;
         RefreshCsaRegistrations();
-        _csaEngineSelection = new CsaEngineSelector(_csaUi);
+        _csaEngineSelection = new CsaEngineSelector(_csaUi, _csaEngineProtocols, inspectId);
         _csaEngineController = new EngineSelectorController(_csaEngineSelection.Session);
+        _csaEngineSelection.Session.IsLoading = _csaProtocolCheck is not null;
         _csaEngineController.Closed += CloseCsaEngineSelector;
+        _csaEngineController.CommandRequested += command =>
+        {
+            if (command == EngineSelectorCommand.CheckProtocol && _csaEngineSelection?.SelectedCandidate is { } candidate)
+                BeginCsaEngineProtocolCheck(candidate);
+        };
         _csaEngineController.Accepted += choice =>
         {
             if (!_csaConnectorProcess.IsRunning && _csaEngineSelection?.Accept(choice.Id) == true) CloseCsaEngineSelector();
         };
     }
-    private void CloseCsaEngineSelector() { _csaEngineController = null; _csaEngineSelection = null; }
-    private void StartCsaOperation(bool play)
+    private void CloseCsaEngineSelector()
     {
-        if (_csaUi is not { } state || !_host.CanStart(Csa)) return;
+        if (_csaEngineSelection is not null) _csaProtocolCheck?.Cancellation.Cancel();
+        _csaEngineController = null;
+        _csaEngineSelection = null;
+    }
+    private void StartCsaOperation(bool play, bool verifiedForStart = false)
+    {
+        if (_csaProtocolCheck is not null || _csaUi is not { } state || !_host.CanStart(Csa)) return;
         var registered = _host.FindConnector("CSA") ?? throw new InvalidOperationException("CSA コネクターが登録されていません。");
         var current = KifuwarabeGo2026.GameOasis.Storage.ConnectorManifestFile.LoadForExecutable(registered.Executable);
         if (current.Id != registered.Id || current.Transport != registered.Transport) throw new InvalidDataException("コネクターが変更されています。再登録してください。");
         var settings = state.CreateRunConfiguration(play);
+        if (play && !verifiedForStart)
+        {
+
+            var launch = new EngineLaunchConfiguration(settings.Engine, settings.EngineWorkingDirectory, settings.EngineArguments);
+            if (settings.Engine != "random" && _csaEngineProtocols.Priority(launch.GetFingerprint(),
+                state.Engine?.GetConfirmedProtocols().Contains(CsaEngineProtocol.Id) == true) != 0)
+            {
+                BeginCsaEngineProtocolCheck(new(state.SelectedEntryId, state.Engine?.Id, launch), startAfter: true);
+                return;
+            }
+        }
         if (settings.RequiresLaunchSettings)
         {
             using var manifest = JsonDocument.Parse(File.ReadAllText(current.ManifestPath));
@@ -207,6 +240,7 @@ public sealed class CsaConnectorGuiModule : IConnectorGuiModule
     private void UpdateCsaConnectorKeyboard(KeyboardState keyboard, GameTime time, bool acceptsInput)
     {
         CleanupCsaRunConfiguration();
+        CompleteCsaEngineProtocolCheck();
         if (!_isCsaConnectorOpen || _csaUi is not { } state || !acceptsInput) { _previousCsaKeyboard = keyboard; return; }
         if (keyboard.IsKeyDown(Keys.Escape) && _previousCsaKeyboard.IsKeyUp(Keys.Escape))
         {

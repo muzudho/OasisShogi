@@ -13,7 +13,7 @@ internal static class ConnectorModuleChecks
 {
     public static void Run()
     {
-        foreach (var module in new[] { typeof(CgosLoginRenderer).Assembly, typeof(CsaConnectorScreens).Assembly, typeof(CsaConnectionCatalog).Assembly })
+        foreach (var module in new[] { typeof(ICgosGuiPresentation).Assembly, typeof(CsaConnectorScreens).Assembly, typeof(CsaConnectionCatalog).Assembly })
             Check(!module.GetReferencedAssemblies().Any(reference => reference.Name == "KifuwarabeGo2026.GameOasis.Gui"), "Connector modules must not depend on the host GUI");
         Check(typeof(OasisGo.Connectors.Cgos.Application.CgosConnectionProfile).Assembly.GetName().Name == "OasisGo.Connectors.Cgos.Application", "CGOS profile ownership");
         var directory = Path.Combine(Path.GetTempPath(), "Oasis-connector-modules-" + Guid.NewGuid().ToString("N"));
