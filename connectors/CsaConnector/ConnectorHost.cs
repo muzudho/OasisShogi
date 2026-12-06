@@ -57,8 +57,8 @@ internal static class ConnectorHost
             if (args[0] == "--play-continuous")
             {
                 var outcome = await PlayContinuous(settings, (_, _) => { }, (_, _, _) => { },
-                    count => Console.WriteLine($"{count} game(s) finished; waiting for next game"), stop.Token, sessionDelay: sessionDelay);
-                return outcome == "error" ? 1 : 130;
+                    count => Console.WriteLine($"{count} game(s) finished; waiting for next game"), stop.Token, status: value => Console.WriteLine(JsonSerializer.Serialize(new { status = value })), sessionDelay: sessionDelay);
+                return outcome == "interrupted" ? 130 : 1;
             }
             var record = await CsaRemoteMatch.Run(settings, cancellation: stop.Token);
             return record.Result?.Code == "error" ? 1 : record.Result?.Code == "interrupted" ? 130 : 0;
@@ -198,13 +198,31 @@ internal static class ConnectorHost
         Action<BoardRecord, int, string> finished, Action<int> waiting, CancellationToken cancellation, Action<string>? status = null, Action<string>? recordSaved = null, TimeSpan? sessionDelay = null)
     {
         var count = 0;
+        FibonacciReconnect? reconnect = null;
         while (true)
         {
             cancellation.ThrowIfCancellationRequested();
             var number = count + 1;
-            var record = await CsaRemoteMatch.Run(settings, snapshot => progress(snapshot, number), cancellation, status, recordSaved);
+            string? transportFailure = null;
+            var record = await CsaRemoteMatch.Run(settings, snapshot => progress(snapshot, number), cancellation, status, recordSaved,
+                failure => transportFailure = failure);
             var code = record.Result?.Code ?? "error";
+            if (code == "error" && transportFailure is not null)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                reconnect ??= new FibonacciReconnect();
+                if (reconnect.LastAttemptWasFinal) return "reconnect-exhausted";
+
+                var delay = reconnect.NextDelay(Random.Shared.NextDouble());
+                waiting(count);
+                status?.Invoke($"CSA reconnect #{reconnect.Attempts} in {Math.Ceiling(delay.TotalSeconds)} seconds: {transportFailure}");
+                await Task.Delay(delay, cancellation);
+                reconnect.MarkAttempt();
+                continue;
+            }
+
             if (code is "error" or "interrupted") return code;
+            reconnect = null;
             if (code != "pairing-rejected")
             {
                 count++;
@@ -256,4 +274,27 @@ internal static class ConnectorHost
     }
 
     private sealed record Request(int Version, string RequestId, string Method, string? ConfigPath, string? Mode);
+}
+
+/// <summary>Kifuwarabe Fibonacci Jitter Reconnect. The first retry after day 30 is the last.</summary>
+internal sealed class FibonacciReconnect
+{
+    private static readonly TimeSpan FinalAttemptThreshold = TimeSpan.FromDays(30);
+    private readonly System.Diagnostics.Stopwatch elapsed = System.Diagnostics.Stopwatch.StartNew();
+    private int minutes = 1;
+    private int followingMinutes = 1;
+    public int Attempts { get; private set; }
+    public bool LastAttemptWasFinal { get; private set; }
+
+    public TimeSpan NextDelay(double randomFraction)
+    {
+        var delay = TimeSpan.FromMinutes(minutes * (1 + 0.10 * randomFraction));
+        (minutes, followingMinutes) = (followingMinutes, minutes + followingMinutes);
+        Attempts++;
+        return delay;
+    }
+
+    public void MarkAttempt() => LastAttemptWasFinal = IsFinalAttempt(elapsed.Elapsed);
+
+    internal static bool IsFinalAttempt(TimeSpan elapsed) => elapsed > FinalAttemptThreshold;
 }

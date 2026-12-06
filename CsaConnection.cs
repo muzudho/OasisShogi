@@ -4,6 +4,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
+internal sealed class CsaTransportException(string message, Exception? inner = null) : IOException(message, inner);
+
 internal sealed class CsaSettings
 {
     public string Host { get; init; } = "wdoor.c.u-tokyo.ac.jp";
@@ -90,7 +92,9 @@ internal sealed class CsaConnection : IAsyncDisposable
         deadline.CancelAfter(TimeSpan.FromSeconds(settings.ConnectTimeoutSeconds));
         try { await client.ConnectAsync(settings.Host, settings.Port, deadline.Token); }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
-        { throw new TimeoutException("CSA server connection timed out."); }
+        { throw new CsaTransportException("CSA server connection timed out."); }
+        catch (SocketException error)
+        { throw new CsaTransportException("Could not connect to the CSA server: " + error.Message, error); }
         var stream = client.GetStream();
         reader = new StreamReader(stream, Encoding.ASCII, false, 4096, leaveOpen: true);
         writer = new StreamWriter(stream, Encoding.ASCII, 4096, leaveOpen: true) { NewLine = "\n", AutoFlush = true };
@@ -115,6 +119,8 @@ internal sealed class CsaConnection : IAsyncDisposable
             await writer.FlushAsync(cancellation);
             Interlocked.Exchange(ref lastSent, Environment.TickCount64);
         }
+        catch (IOException error)
+        { throw new CsaTransportException("Could not send to the CSA server: " + error.Message, error); }
         finally { writing.Release(); }
     }
 
@@ -124,12 +130,14 @@ internal sealed class CsaConnection : IAsyncDisposable
         deadline.CancelAfter(TimeSpan.FromSeconds(settings.ResponseTimeoutSeconds));
         try
         {
-            var line = await reader.ReadLineAsync(deadline.Token) ?? throw new IOException("CSA server closed the connection.");
+            var line = await reader.ReadLineAsync(deadline.Token) ?? throw new CsaTransportException("CSA server closed the connection.");
             log("< " + line);
             return line;
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
-        { throw new TimeoutException("CSA server response timed out."); }
+        { throw new CsaTransportException("CSA server response timed out."); }
+        catch (IOException error) when (error is not CsaTransportException)
+        { throw new CsaTransportException("Could not read from the CSA server: " + error.Message, error); }
     }
 
     public async Task KeepAlive(CancellationToken cancellation)

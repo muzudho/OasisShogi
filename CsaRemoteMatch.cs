@@ -6,7 +6,7 @@ using OasisShogi.Rules;
 internal static class CsaRemoteMatch
 {
     public static async Task<BoardRecord> Run(CsaSettings settings, Action<BoardRecord>? progress = null,
-        CancellationToken cancellation = default, Action<string>? status = null, Action<string>? recordSaved = null)
+        CancellationToken cancellation = default, Action<string>? status = null, Action<string>? recordSaved = null, Action<string>? transportFailed = null)
     {
         var startedAt = DateTimeOffset.Now;
         var folder = Path.Combine(settings.LogDirectory ?? Path.Combine("artifacts", "csa"), DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6]);
@@ -199,6 +199,11 @@ internal static class CsaRemoteMatch
             InvalidOperationException or System.ComponentModel.Win32Exception or OperationCanceledException)
         {
             failure = settings.Redact(error.Message);
+            if (error is CsaTransportException)
+            {
+                terminationReason = "transport-disconnected";
+                transportFailed?.Invoke(failure);
+            }
             record = record with { Result = new("error") };
             Status("error: " + failure);
             Log("ERROR " + failure);

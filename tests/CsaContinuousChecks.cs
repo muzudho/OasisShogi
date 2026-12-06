@@ -11,6 +11,16 @@ internal static class CsaContinuousChecks
     public static async Task Run(Action<bool, string> check)
     {
         check(ConnectorHost.DefaultSessionDelay == TimeSpan.FromSeconds(30), "production reconnect delay is thirty seconds");
+        foreach (var jitter in new[] { 0d, .5, 1d })
+        {
+            var reconnect = new FibonacciReconnect();
+            var elapsed = reconnect.NextDelay(jitter);
+            check(elapsed == TimeSpan.FromMinutes(1 + .1 * jitter), "first delay is one minute with up to ten percent jitter");
+            while (reconnect.Attempts < 21) elapsed += reconnect.NextDelay(jitter);
+            check(!FibonacciReconnect.IsFinalAttempt(elapsed), "attempt 21 is before day 30");
+            elapsed += reconnect.NextDelay(jitter);
+            check(FibonacciReconnect.IsFinalAttempt(elapsed), "attempt 22 is the final attempt");
+        }
         var parsed = UsiAnalysis.Parse("info depth 8 seldepth 12 time 100 nodes 2000 nps 20000 multipv 2 score cp -35 lowerbound pv 7g7f 3c3d")!;
         check(parsed.ScoreCp == -35 && parsed.ScoreBound == "lower" && parsed.MultiPv == 2 && parsed.Pv!.Length == 2, "USI analysis keeps score perspective, bounds, MultiPV and PV");
         check(UsiAnalysis.Parse("info string private local path") is null && UsiAnalysis.Parse("info score mate +")!.ScoreMate == "+", "USI ignores free text and preserves mate with unknown distance");
@@ -120,6 +130,22 @@ internal static class CsaContinuousChecks
             check(rejectedWaiting.GetProperty("data").GetProperty("completedGames").GetInt32() == 0, "cancelled pairing does not count as a completed game");
             await Send("stop", "stop-after-reject"); var rejectedStop = await Until("completed"); await rejected;
             check(rejectedStop.GetProperty("data").GetProperty("result").GetString() == "interrupted" && !listener.Pending(), "STOP cancels reconnect wait after a rejected pairing");
+            var disconnected = Task.Run(async () =>
+            {
+                using var socket = await listener.AcceptTcpClientAsync(timeout.Token);
+                using var stream = socket.GetStream();
+                using var reader = new StreamReader(stream, Encoding.ASCII);
+                using var writer = new StreamWriter(stream, Encoding.ASCII) { AutoFlush = true, NewLine = "\n" };
+                await reader.ReadLineAsync(timeout.Token);
+                await writer.WriteLineAsync("LOGIN:KifuwarabeMaple OK");
+            });
+            await Send("start", "disconnect-while-waiting");
+            await Until("waiting");
+            await disconnected;
+            await Send("stop", "stop-during-backoff");
+            var stopped = await Until("completed");
+            check(stopped.GetProperty("data").GetProperty("result").GetString() == "interrupted" && !listener.Pending(),
+                "server EOF while waiting schedules a cancellable reconnect");
             var lateRejection = RejectPairing(true);
             await Send("start", "reject-after-start"); var lateError = await Until("completed"); await lateRejection;
             check(lateError.GetProperty("data").GetProperty("result").GetString() == "error" && !listener.Pending(), "REJECT after START remains terminal and is not retried");
