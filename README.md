@@ -54,6 +54,17 @@ dotnet run -- --result repetition --demo
 
 ## USI エンジン同士の対局
 
+持ち時間を設定できる新しい［将棋ローカルマッチ］は、次のコマンドで起動します。
+
+```powershell
+dotnet run --project OasisShogi.csproj -- --local-match
+dotnet run --project OasisShogi.csproj -- --local-match --config examples/local-match.example.json --headless
+```
+
+共通のトーナメントルール選択・編集画面と EngineSelector を使います。詳しい設定・記録先・対応範囲は [将棋ローカルマッチ](OasisShogi.LocalMatch/README.md) を参照してください。
+`scripts/Publish-LocalMatch.ps1 -Register` で配置・登録すると、対応するゲームオアシス本体のロビーに［将棋ローカルマッチ］が現れます。登録済みエンジン・エントリーを選んで対局できます。
+以下の `--engine-match` は既存の疎通確認用コマンドです。
+
 ```powershell
 # 確認用ランダムエンジンを2つの別プロセスで起動し、GUIに対局を表示
 dotnet run -- --engine-match random random

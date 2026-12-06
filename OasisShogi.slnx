@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="OasisShogi.LocalMatch/OasisShogi.LocalMatch.csproj" />
   <Project Path="OasisShogi.csproj" />
   <Project Path="connectors/CsaConnector/OasisShogi.CsaConnector.csproj" />
   <Project Path="OasisShogi.Connectors.Csa.Application/OasisShogi.Connectors.Csa.Application.csproj" />

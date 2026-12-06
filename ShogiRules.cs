@@ -212,7 +212,7 @@ internal sealed class Position
         return new(nextBoard, nextHands, !black);
     }
 
-    private bool InCheck(bool side)
+    public bool InCheck(bool side)
     {
         var king = Array.IndexOf(board, new Piece(PieceKind.King, side));
         for (var source = 0; source < board.Length; source++)

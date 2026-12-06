@@ -1,0 +1,10 @@
+{
+  "schemaVersion":1,"id":"oasis-shogi.local-tournament.v1","fields":[
+    {"id":"DisplayName","label":"NAME","type":"string","required":true,"maximumLength":80},
+    {"id":"InitialPosition","label":"POSITION","type":"enum","defaultValue":"Hirate","required":true,"choices":[{"value":"Hirate"}]},
+    {"id":"MainTimeSeconds","label":"MAIN (SEC)","type":"integer","defaultValue":"600","minimum":0,"maximum":604800,"required":true},
+    {"id":"ByoyomiSeconds","label":"BYOYOMI (SEC)","type":"integer","defaultValue":"10","minimum":0,"maximum":3600,"required":true},
+    {"id":"IncrementSeconds","label":"INCREMENT (SEC)","type":"integer","defaultValue":"0","minimum":0,"maximum":3600,"required":true},
+    {"id":"MoveLimit","label":"MOVE LIMIT","type":"integer","defaultValue":"512","minimum":1,"maximum":512,"required":true}
+  ]
+}

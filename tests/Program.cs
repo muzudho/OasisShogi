@@ -1,6 +1,28 @@
 using System.Reflection;
 using OasisShogi.Rules;
 
+if(args is ["--local-checks"]){await LocalMatchChecks.Run((ok,label)=>{if(!ok)throw new Exception(label);Console.WriteLine("PASS: "+label);});return;}
+if(args is ["--local-fixture",var log,var fixtureMode])
+{
+    var localPosition=Position.Start();var count=0;
+    while(Console.ReadLine() is {} command)
+    {
+        File.AppendAllText(log,command+"\n");
+        if(command=="usi")Console.WriteLine("id name Local fixture\nusiok");
+        if(command=="isready")Console.WriteLine("readyok");
+        if(command.StartsWith("position ")){localPosition=Position.FromCommand(command.Split(' ')[1..]);count=command.Split(' ').Length-3;}
+        if(command.StartsWith("go "))
+        {
+            if(fixtureMode=="slow")await Task.Delay(2000);
+            var move=fixtureMode switch{"resign"=>"resign","illegal"=>"7g7e","loop"=>new[]{"5i6h","5a6b","6h5i","6b5a"}[Math.Max(0,count)%4],_=>localPosition.LegalMoves().First().ToUsi()};
+            Console.WriteLine("bestmove "+move);
+        }
+        if(command=="quit")return;
+        Console.Out.Flush();
+    }
+    return;
+}
+
 if (args is ["--analysis-usi"])
 {
     var position = Position.Start();
@@ -106,3 +128,4 @@ await ConnectorHostChecks.Run(Check);
 await UsiLaunchChecks.Run(Check);
 
 await CsaContinuousChecks.Run(Check);
+await LocalMatchChecks.Run(Check);

@@ -2,6 +2,56 @@ using System.Text.Json;
 
 try
 {
+    if(args is ["--register-with-game-oasis"] || args is ["--register-with-game-oasis","--data-directory",_])
+    {
+        var root=args.Length==3?Path.GetFullPath(args[2]):Environment.GetEnvironmentVariable("GAMEOASIS_DATA_DIRECTORY")??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KifuwarabeGo2026");
+        var catalog=new GameOasis.Shared.LocalApplications.LocalApplicationCatalog(Path.Combine(root,"local-applications.local.json"));
+        var entry=catalog.Register(Path.Combine(AppContext.BaseDirectory,"local-app.json"));
+        Console.WriteLine($"Registered {entry.Title}: {catalog.StoragePath}");return 0;
+    }
+    IReadOnlyList<OasisShogi.LocalMatch.LocalEngine>? lobbyEngines=null;
+    string? lobbySmoke=null;
+    if(args is ["--game-oasis-launch",_,"--ui-smoke",var smokePath])lobbySmoke=smokePath;
+    if(args.Length is 2 or 4 && args[0]=="--game-oasis-launch")
+    {
+        if(args.Length==4 && lobbySmoke is null)throw new FormatException("Invalid lobby launch options.");
+        var lobbyRequest=args[1];
+        lobbyEngines=OasisShogi.LocalMatch.LocalApplicationPlayers.FromRequest(GameOasis.Shared.LocalApplications.LocalApplicationRequest.Read(lobbyRequest));
+        // The request is a private, one-shot projection; retain only the data needed by this process.
+        File.Delete(lobbyRequest);args=["--local-match"];
+        if(lobbySmoke is not null)
+        {
+            using var setup=new ShogiLocalMatchSetupGame(new(),Path.Combine(lobbySmoke,"rules.local.json"),lobbySmoke,lobbyEngines);setup.Run();return 0;
+        }
+    }
+    if(args is ["--local-ui-smoke",var screenshots])
+    {
+        using var setup=new ShogiLocalMatchSetupGame(new(),Path.Combine(screenshots,"rules.local.json"),screenshots);setup.Run();return 0;
+    }
+    if (args.Length > 0 && args[0] == "--local-match")
+    {
+        var options=args.Skip(1).ToList();var headless=options.Remove("--headless");
+        string? config=null;
+        if(options.Count==2 && options[0]=="--config")config=options[1];
+        else if(options.Count!=0)throw new FormatException("Expected --local-match [--config <JSON>] [--headless].");
+        var settings=config is null?new OasisShogi.LocalMatch.LocalMatchSettings():OasisShogi.LocalMatch.LocalMatchSettings.Load(config);
+        if(headless)
+        {
+            using var stop=new CancellationTokenSource();
+            ConsoleCancelEventHandler cancel=(_,e)=>{e.Cancel=true;stop.Cancel();};Console.CancelKeyPress+=cancel;
+            try {return LocalUsiMatch.Run(settings,cancellation:stop.Token).GetAwaiter().GetResult().Result?.Code=="error"?1:0;}
+            finally{Console.CancelKeyPress-=cancel;}
+        }
+        while(true)
+        {
+            using(var setup=new ShogiLocalMatchSetupGame(settings,registeredEngines:lobbyEngines)){setup.Run();if(setup.Accepted is null)break;settings=setup.Accepted;}
+            using var stop=new CancellationTokenSource();
+            using var match=new ShogiBoardGame(BoardRecord.Create(null,[]) with{BlackPlayer=new(settings.Black.Name),WhitePlayer=new(settings.White.Name)});
+            var task=Task.Run(()=>LocalUsiMatch.Run(settings,match.ShowRecord,stop.Token));
+            try{match.Run();}finally{stop.Cancel();task.GetAwaiter().GetResult();}
+        }
+        return 0;
+    }
     if (args is ["--csa-init", var localConfig])
     {
         CsaSettings.CreateLocal(localConfig);

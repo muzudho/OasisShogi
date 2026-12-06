@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../OasisShogi.LocalMatch/OasisShogi.LocalMatch.csproj" />
+    <Compile Include="../LocalUsiMatch.cs" Link="LocalUsiMatch.cs" />
     <Compile Include="../BoardRecord.cs" Link="BoardRecord.cs" />
     <Compile Include="../ShogiRules.cs" Link="ShogiRules.cs" />
     <Compile Include="../UsiMatch.cs" Link="UsiMatch.cs" />

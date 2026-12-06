@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "version": "1.0.0",
+  "minimumGameOasisVersion": "4.6.0",
+  "id": "io.github.muzudho.oasisshogi.local-match",
+  "title": "将棋ローカルマッチ",
+  "caption": "USIエンジンを選び、持ち時間を設定して対局",
+  "executable": "OasisShogi.exe"
+}

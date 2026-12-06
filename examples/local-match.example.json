@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "rule": {
+    "id": "shogi-standard",
+    "displayName": "将棋・10分＋秒読み10秒",
+    "initialPosition": "Hirate",
+    "mainTimeSeconds": 600,
+    "byoyomiSeconds": 10,
+    "incrementSeconds": 0,
+    "moveLimit": 512
+  },
+  "black": { "name": "先手ランダム", "executable": "random", "options": {} },
+  "white": { "name": "後手ランダム", "executable": "random", "options": {} }
+}

@@ -143,13 +143,13 @@ internal sealed class UsiEngine : IAsyncDisposable
             "btime 0 wtime 0 byoyomi 100", cancellation);
     }
 
-    public async Task<string> ThinkPosition(string position, string time, CancellationToken cancellation)
+    public async Task<string> ThinkPosition(string position, string time, CancellationToken cancellation, TimeSpan? responseTimeout = null)
     {
         analysis.Clear();
         await Send("position " + position);
         await Send("go " + time);
         var response = await ReadUntil(line => line.StartsWith("bestmove ", StringComparison.Ordinal),
-            TimeSpan.FromSeconds(120), cancellation);
+            responseTimeout ?? TimeSpan.FromSeconds(120), cancellation);
         var words = response.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (words.Length < 2) throw new IOException($"{Name}: malformed bestmove response.");
         return words[1];
