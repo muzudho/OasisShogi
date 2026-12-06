@@ -1,5 +1,6 @@
 namespace KifuwarabeGo2026.Tests.GameOasis.Gui.Portability;
 
+using System.Diagnostics;
 using global::GameOasis.Shared.EngineSelector;
 using KifuwarabeGo2026.GameOasis.Application.Profiles;
 using OasisShogi.Connectors.Csa.Application;
@@ -42,7 +43,33 @@ internal static class CsaEngineProtocolChecks
             selector = new CsaEngineSelector(session, history, "entry/go");
             Check(selector.Session.Entries.First().Id == "entry/go" &&
                 selector.SelectedCandidate?.EngineId == "go", "Rechecking promotes the selected registration without changing its identity");
-            Console.WriteLine("PASS: CSA USI probe, inactive selector, priority, low-priority selection and recheck");
+            var slow = CsaEngineProtocol.CheckAsync(MakeEngine("slow", "slow").GetLaunchConfiguration(), CancellationToken.None);
+            using var cancel = new CancellationTokenSource();
+            var cancellationMarker = Path.Combine(directory, "cancellation-pid.txt");
+            var waitingEngine = MakeEngine("waiting", "waiting").GetLaunchConfiguration() with
+            {
+                Arguments = $"--usi-protocol-fixture \"{cancellationMarker}\" waiting"
+            };
+            var waiting = CsaEngineProtocol.CheckAsync(waitingEngine, cancel.Token);
+            var started = Stopwatch.StartNew();
+            while (!File.Exists(cancellationMarker) && started.Elapsed < TimeSpan.FromSeconds(5))
+                await Task.Delay(40);
+            cancel.Cancel();
+            try
+            {
+                await waiting.WaitAsync(TimeSpan.FromSeconds(5));
+                throw new InvalidOperationException("Cancel must terminate the USI check");
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+            Check(File.Exists(cancellationMarker), "Waiting fixture was launched and received the USI command");
+            var pid = int.Parse(File.ReadAllText(cancellationMarker));
+            Process? canceledEngine = null;
+            try { canceledEngine = Process.GetProcessById(pid); }
+            catch (ArgumentException) { }
+            using (canceledEngine)
+                if (canceledEngine is not null) await canceledEngine.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Check((await slow).Confirmed, "USI may reply after the default ten-second deadline");
+            Console.WriteLine("PASS: CSA USI priority, recheck, delayed response and cancellation of the engine process");
         }
         finally { Directory.Delete(directory, recursive: true); }
 
@@ -60,10 +87,17 @@ internal static class CsaEngineProtocolChecks
 
     public static void Fixture(string marker, string reply)
     {
-        File.AppendAllLines(marker, [Environment.CurrentDirectory]);
+        if (reply != "waiting") File.AppendAllLines(marker, [Environment.CurrentDirectory]);
         if (Console.ReadLine() == "usi")
         {
-            Console.WriteLine(reply == "usi" ? "usiok" : "= 2\n");
+            if (reply == "waiting")
+            {
+                File.WriteAllText(marker, Environment.ProcessId.ToString());
+                Thread.Sleep(Timeout.InfiniteTimeSpan);
+                return;
+            }
+            if (reply == "slow") Thread.Sleep(TimeSpan.FromSeconds(11));
+            Console.WriteLine(reply is "usi" or "slow" ? "usiok" : "= 2\n");
             Console.Out.Flush();
         }
     }

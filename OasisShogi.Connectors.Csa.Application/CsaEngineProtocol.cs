@@ -11,5 +11,5 @@ public static class CsaEngineProtocol
     public static Task<EngineProtocolCheckResult> CheckAsync(EngineLaunchConfiguration engine, CancellationToken cancellation) =>
         engine.Executable == "random"
             ? Task.FromResult(new EngineProtocolCheckResult(true, ""))
-            : EngineProtocolCheck.RunAsync(engine, "usi", line => line == "usiok", cancellation);
+            : EngineProtocolCheck.RunAsync(engine, "usi", line => line == "usiok", TimeSpan.FromMinutes(2), cancellation);
 }

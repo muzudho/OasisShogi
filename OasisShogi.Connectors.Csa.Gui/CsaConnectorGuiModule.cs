@@ -36,7 +36,11 @@ public sealed partial class CsaConnectorGuiModule : IConnectorGuiModule
         OpenCsaConnector(false);_csaUi?.EnterConnection();_csaWatching=watch;return true;
     }
     public void Click(Point point)=>HandleCsaConnectorClick(point);
-    public void Draw(Point mouse)=>DrawCsaConnector(mouse);
+    public void Draw(Point mouse)
+    {
+        DrawCsaConnector(mouse);
+        DrawCsaEngineProtocolDialog(mouse);
+    }
     public void UpdateKeyboard(KeyboardState keyboard,GameTime time,bool acceptsInput)=>UpdateCsaConnectorKeyboard(keyboard,time,acceptsInput);
     public bool TryInputCharacter(char value)=>TryInputCsaCharacter(value);
     private static bool IsShiftDown(KeyboardState keyboard)=>keyboard.IsKeyDown(Keys.LeftShift)||keyboard.IsKeyDown(Keys.RightShift);
@@ -86,6 +90,11 @@ public sealed partial class CsaConnectorGuiModule : IConnectorGuiModule
 
     private void HandleCsaConnectorClick(Point point)
     {
+        if (_csaProtocolCheck is { } check)
+        {
+            if (ProtocolCheckCancelBounds.Contains(point)) check.Cancellation.Cancel();
+            return;
+        }
         if (_csaUi is not { } state) return;
         if (_csaEngineController is { } selector) { if (!_csaConnectorProcess.IsRunning) selector.Click(point); return; }
         if (_csaWatching)
@@ -178,24 +187,14 @@ public sealed partial class CsaConnectorGuiModule : IConnectorGuiModule
         _csaEngineController = null;
         _csaEngineSelection = null;
     }
-    private void StartCsaOperation(bool play, bool verifiedForStart = false)
+    private void StartCsaOperation(bool play)
     {
         if (_csaProtocolCheck is not null || _csaUi is not { } state || !_host.CanStart(Csa)) return;
         var registered = _host.FindConnector("CSA") ?? throw new InvalidOperationException("CSA コネクターが登録されていません。");
         var current = KifuwarabeGo2026.GameOasis.Storage.ConnectorManifestFile.LoadForExecutable(registered.Executable);
         if (current.Id != registered.Id || current.Transport != registered.Transport) throw new InvalidDataException("コネクターが変更されています。再登録してください。");
         var settings = state.CreateRunConfiguration(play);
-        if (play && !verifiedForStart)
-        {
 
-            var launch = new EngineLaunchConfiguration(settings.Engine, settings.EngineWorkingDirectory, settings.EngineArguments);
-            if (settings.Engine != "random" && _csaEngineProtocols.Priority(launch.GetFingerprint(),
-                state.Engine?.GetConfirmedProtocols().Contains(CsaEngineProtocol.Id) == true) != 0)
-            {
-                BeginCsaEngineProtocolCheck(new(state.SelectedEntryId, state.Engine?.Id, launch), startAfter: true);
-                return;
-            }
-        }
         if (settings.RequiresLaunchSettings)
         {
             using var manifest = JsonDocument.Parse(File.ReadAllText(current.ManifestPath));
@@ -242,6 +241,12 @@ public sealed partial class CsaConnectorGuiModule : IConnectorGuiModule
         CleanupCsaRunConfiguration();
         CompleteCsaEngineProtocolCheck();
         if (!_isCsaConnectorOpen || _csaUi is not { } state || !acceptsInput) { _previousCsaKeyboard = keyboard; return; }
+        if (_csaProtocolCheck is { } check)
+        {
+            if (keyboard.IsKeyDown(Keys.Escape) && _previousCsaKeyboard.IsKeyUp(Keys.Escape)) check.Cancellation.Cancel();
+            _previousCsaKeyboard = keyboard;
+            return;
+        }
         if (keyboard.IsKeyDown(Keys.Escape) && _previousCsaKeyboard.IsKeyUp(Keys.Escape))
         {
             if (_csaEngineController is not null) CloseCsaEngineSelector();
