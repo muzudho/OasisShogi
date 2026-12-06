@@ -6,6 +6,11 @@
   "executable": "OasisShogi.CsaConnector.exe",
   "protocol": "CSA",
   "transport": "game-oasis.csa-stdio.v1",
+  "updateSource": {
+    "repository": "muzudho/OasisShogi",
+    "tagPrefix": "csa-connector-v",
+    "packageName": "CSA-Connector"
+  },
   "guiModule": {
     "apiVersion": 1,
     "assembly": "OasisShogi.Connectors.Csa.Gui.dll",
