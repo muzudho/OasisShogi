@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="$(GameOasisRoot)/GameOasis.Shared/GameOasis.Shared.csproj" />
     <ProjectReference Include="../OasisShogi.LocalMatch/OasisShogi.LocalMatch.csproj" />
     <Compile Include="../LocalUsiMatch.cs" Link="LocalUsiMatch.cs" />
     <Compile Include="../BoardRecord.cs" Link="BoardRecord.cs" />

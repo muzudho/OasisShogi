@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.muzudho.oasisshogi.connectors.csa",
   "displayName": "CSA Connector",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "executable": "OasisShogi.CsaConnector.exe",
   "protocol": "CSA",
   "transport": "game-oasis.csa-stdio.v1",

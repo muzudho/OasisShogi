@@ -1,3 +1,4 @@
+using GameOasis.Shared.Connections;
 using System.Diagnostics;
 using System.Text.Json;
 
@@ -274,27 +275,4 @@ internal static class ConnectorHost
     }
 
     private sealed record Request(int Version, string RequestId, string Method, string? ConfigPath, string? Mode);
-}
-
-/// <summary>Kifuwarabe Fibonacci Jitter Reconnect. The first retry after day 30 is the last.</summary>
-internal sealed class FibonacciReconnect
-{
-    private static readonly TimeSpan FinalAttemptThreshold = TimeSpan.FromDays(30);
-    private readonly System.Diagnostics.Stopwatch elapsed = System.Diagnostics.Stopwatch.StartNew();
-    private int minutes = 1;
-    private int followingMinutes = 1;
-    public int Attempts { get; private set; }
-    public bool LastAttemptWasFinal { get; private set; }
-
-    public TimeSpan NextDelay(double randomFraction)
-    {
-        var delay = TimeSpan.FromMinutes(minutes * (1 + 0.10 * randomFraction));
-        (minutes, followingMinutes) = (followingMinutes, minutes + followingMinutes);
-        Attempts++;
-        return delay;
-    }
-
-    public void MarkAttempt() => LastAttemptWasFinal = IsFinalAttempt(elapsed.Elapsed);
-
-    internal static bool IsFinalAttempt(TimeSpan elapsed) => elapsed > FinalAttemptThreshold;
 }

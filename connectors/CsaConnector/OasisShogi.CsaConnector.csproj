@@ -4,10 +4,11 @@
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>1.6.0</Version>
+    <Version>1.6.1</Version>
     <AssemblyName>OasisShogi.CsaConnector</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="$(GameOasisRoot)/GameOasis.Shared/GameOasis.Shared.csproj" />
     <ProjectReference Include="../../OasisShogi.Connectors.Csa.Gui/OasisShogi.Connectors.Csa.Gui.csproj" />
     <Compile Include="../../BoardRecord.cs" Link="Core/BoardRecord.cs" />
     <Compile Include="../../ShogiRules.cs" Link="Core/ShogiRules.cs" />
