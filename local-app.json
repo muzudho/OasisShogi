@@ -1,6 +1,9 @@
 {
+  "gameRecordFolders": { "relativeTo": "lobbyData", "file": "reports/oasisshogi-local/record-folders.json" },
   "schemaVersion": 1,
-  "version": "1.0.0",
+  "localLeagueGame": "Shogi",
+  "gameRecordFolderKey": "Shogi",
+  "version": "1.0.1",
   "minimumGameOasisVersion": "4.6.0",
   "id": "io.github.muzudho.oasisshogi.local-match",
   "title": "将棋ローカルマッチ",

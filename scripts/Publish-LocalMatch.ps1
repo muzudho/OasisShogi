@@ -13,7 +13,7 @@ if ($Package) {
     if (Get-ChildItem -LiteralPath $output -Recurse -File | Where-Object { $_.Name -like '*.local.json' -or $_.Extension -eq '.log' }) { throw 'Private files must not be packaged' }
     if(Test-Path -LiteralPath ($output+'.zip')){throw 'Archive already exists'}
     $readme=@'
-OasisShogi Local Match v1.0.0 / Windows x64
+OasisShogi Local Match __VERSION__ / Windows x64
 
 1. Extract every file from this ZIP into a folder.
 2. Update Game Oasis to v4.6.0 or later.
@@ -25,7 +25,7 @@ The .NET runtime is included in the self-contained release package.
 Rules and records are saved under LocalAppData/OasisShogi/LocalMatch, outside this folder.
 No account passwords or private settings are included.
 '@
-    [IO.File]::WriteAllText((Join-Path $output 'START-HERE.txt'),$readme)
+    [IO.File]::WriteAllText((Join-Path $output 'START-HERE.txt'),$readme.Replace('__VERSION__', 'v' + ([xml](Get-Content -Raw -LiteralPath (Join-Path $repo 'OasisShogi.csproj'))).Project.PropertyGroup.Version))
     [IO.File]::WriteAllText((Join-Path $output 'Start-LocalMatch.cmd'),"@echo off`r`n`"%~dp0OasisShogi.exe`" --local-match`r`n")
     Compress-Archive -Path (Join-Path $output '*') -DestinationPath ($output+'.zip') -CompressionLevel Optimal
     $hash=(Get-FileHash -LiteralPath ($output+'.zip') -Algorithm SHA256).Hash.ToLowerInvariant()

@@ -1,4 +1,9 @@
 using System.Text.Json;
+using GameOasis.Shared.GameRecords;
+
+const string localRecordReport = "reports/oasisshogi-local/record-folders.json";
+static bool ReportLocalFolders(string name, OasisShogi.LocalMatch.LocalMatchSettings settings) =>
+    RecordFolderReportWriter.TryPublish(name, [("default", "ローカル対局", LocalUsiMatch.RecordRoot(settings))]);
 
 try
 {
@@ -9,6 +14,12 @@ try
         var entry=catalog.Register(Path.Combine(AppContext.BaseDirectory,"local-app.json"));
         Console.WriteLine($"Registered {entry.Title}: {catalog.StoragePath}");return 0;
     }
+    if (args is [GameOasis.Shared.LocalApplications.LeagueGameRequest.Command, var leagueJob])
+        return GameOasis.Shared.LocalApplications.LocalLeague.RunMatch(leagueJob, LeagueMatchService.Play).GetAwaiter().GetResult();
+
+    if (args is ["--report-record-folders"])
+        return ReportLocalFolders(localRecordReport, new()) ? 0 : 1;
+
     IReadOnlyList<OasisShogi.LocalMatch.LocalEngine>? lobbyEngines=null;
     string? lobbySmoke=null;
     if(args is ["--game-oasis-launch",_,"--ui-smoke",var smokePath])lobbySmoke=smokePath;
@@ -35,6 +46,7 @@ try
         if(options.Count==2 && options[0]=="--config")config=options[1];
         else if(options.Count!=0)throw new FormatException("Expected --local-match [--config <JSON>] [--headless].");
         var settings=config is null?new OasisShogi.LocalMatch.LocalMatchSettings():OasisShogi.LocalMatch.LocalMatchSettings.Load(config);
+        ReportLocalFolders(localRecordReport, settings);
         if(headless)
         {
             using var stop=new CancellationTokenSource();
@@ -47,7 +59,15 @@ try
             using(var setup=new ShogiLocalMatchSetupGame(settings,registeredEngines:lobbyEngines)){setup.Run();if(setup.Accepted is null)break;settings=setup.Accepted;}
             using var stop=new CancellationTokenSource();
             using var match=new ShogiBoardGame(BoardRecord.Create(null,[]) with{BlackPlayer=new(settings.Black.Name),WhitePlayer=new(settings.White.Name)});
-            var task=Task.Run(()=>LocalUsiMatch.Run(settings,match.ShowRecord,stop.Token));
+            var matchSettings = settings;
+            if (lobbyEngines is not null)
+            {
+                const string roomId = "local-app:io.github.muzudho.oasisshogi.local-match";
+                var storage = GameRecordStorage.Read(roomId, "Shogi");
+                if (storage.TryUsePrimary(out var primary)) matchSettings = settings with { RecordDirectory = primary };
+                GameRecordStorage.ReportUsedDirectory(roomId, LocalUsiMatch.RecordRoot(matchSettings));
+            }
+            var task=Task.Run(()=>LocalUsiMatch.Run(matchSettings,match.ShowRecord,stop.Token));
             try{match.Run();}finally{stop.Cancel();task.GetAwaiter().GetResult();}
         }
         return 0;

@@ -5,12 +5,15 @@ using OasisShogi.Rules;
 
 internal static class LocalUsiMatch
 {
-    public static async Task<BoardRecord> Run(LocalMatchSettings settings,Action<BoardRecord>? progress=null,CancellationToken cancellation=default,Action<string>? saved=null)
+    internal static string RecordRoot(LocalMatchSettings settings) => settings.RecordDirectory ??
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OasisShogi", "LocalMatch", "Records");
+
+    public static async Task<BoardRecord> Run(LocalMatchSettings settings,Action<BoardRecord>? progress=null,CancellationToken cancellation=default,Action<string>? saved=null,string? leagueRecordDirectory=null)
     {
         settings.Validate();var started=DateTimeOffset.Now;
-        var root=settings.RecordDirectory??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OasisShogi","LocalMatch","Records");
-        var folder=Path.Combine(root,started.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..6]);Directory.CreateDirectory(folder);
-        using var transcript=new StreamWriter(Path.Combine(folder,"usi.log")){AutoFlush=true};
+        var root = RecordRoot(settings);
+        var folder = leagueRecordDirectory ?? Path.Combine(root, started.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6]);
+        using var transcript = OpenTranscript(folder);
         void Log(string side,string line){lock(transcript)transcript.WriteLine($"{DateTimeOffset.Now:O} {side} {line}");}
         var clock=new LocalMatchClock(settings.Rule);var moves=new List<string>();var decisions=new List<object>();
         var record=BoardRecord.Create(null,[]) with{BlackPlayer=new(settings.Black.Name,settings.Rule.MainTimeSeconds,settings.Rule.MainTimeSeconds),WhitePlayer=new(settings.White.Name,settings.Rule.MainTimeSeconds,settings.Rule.MainTimeSeconds)};
@@ -79,9 +82,33 @@ internal static class LocalUsiMatch
         var json=new JsonSerializerOptions(JsonSerializerDefaults.Web){WriteIndented=true};
         var configuration=JsonSerializer.Serialize(new{version=1,moves,blackPlayer=record.BlackPlayer,whitePlayer=record.WhitePlayer,result=record.Result?.Code},json);
         const string game="io.github.muzudho.kifuwarabego2026.games.shogi";
-        await File.WriteAllTextAsync(Path.Combine(folder,"review.json"),JsonSerializer.Serialize(new{version=1,requestId="local-match",gameId=game,roomTypeId="review",playSpaceTypeId=new{value=game},configuration=new{mediaType="application/json",schemaId=game+".review-configuration.v1",content=configuration},initialPosition=(object?)null},json));
-        await File.WriteAllTextAsync(Path.Combine(folder,"record.json"),JsonSerializer.Serialize(new{schemaVersion=1,kind="shogi-local-match",startedAt=started,endedAt=DateTimeOffset.Now,tournamentRule=settings.Rule,black=settings.Black.Name,white=settings.White.Name,engines=engineMetadata,moves,decisions,result=record.Result?.Code,error=errorMessage},json));
+        await WriteRecordFileAsync(Path.Combine(folder,"review.json"),JsonSerializer.Serialize(new{version=1,requestId="local-match",gameId=game,roomTypeId="review",playSpaceTypeId=new{value=game},configuration=new{mediaType="application/json",schemaId=game+".review-configuration.v1",content=configuration},initialPosition=(object?)null},json));
+        await WriteRecordFileAsync(Path.Combine(folder,"record.json"),JsonSerializer.Serialize(new{schemaVersion=1,kind="shogi-local-match",startedAt=started,endedAt=DateTimeOffset.Now,tournamentRule=settings.Rule,black=settings.Black.Name,white=settings.White.Name,engines=engineMetadata,moves,decisions,result=record.Result?.Code,error=errorMessage},json));
         saved?.Invoke(folder);Console.WriteLine($"{moves.Count} moves: {record.Result?.Caption}; saved: {folder}");return record;
     }
+    private static StreamWriter OpenTranscript(string folder)
+    {
+        try
+        {
+            Directory.CreateDirectory(folder);
+            return new StreamWriter(Path.Combine(folder, "usi.log")) { AutoFlush = true };
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new RecordStorageException(error);
+        }
+    }
+
+    private static async Task WriteRecordFileAsync(string path, string text)
+    {
+        try { await File.WriteAllTextAsync(path, text); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new RecordStorageException(error);
+        }
+    }
+
+    internal sealed class RecordStorageException(Exception cause) : IOException(cause.Message, cause);
+
     private static string Key(BoardFrame frame)=>string.Concat(frame.Pieces.Select(p=>$"{(int)p.Symbol}:{p.Promoted};"))+"/"+frame.BlackToPlay+"/"+string.Join(';',frame.Hands.Where(p=>p.Value>0).OrderBy(p=>p.Key).Select(p=>$"{p.Key}:{p.Value}"));
 }
