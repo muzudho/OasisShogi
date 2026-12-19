@@ -1,6 +1,7 @@
 {
   "gameRecordFolders": { "relativeTo": "lobbyData", "file": "reports/oasisshogi-local/record-folders.json" },
   "schemaVersion": 1,
+  "lobbyBadge": "USI",
   "localLeagueGame": "Shogi",
   "gameRecordFolderKey": "Shogi",
   "version": "1.0.1",
