@@ -3,6 +3,7 @@
   "schemaVersion": 1,
   "lobbyBadge": "USI",
   "localLeagueGame": "Shogi",
+  "localLeague": {"gameKey":"Shogi","displayName":"将棋","engineProtocol":"usi","firstPlayer":"先手","secondPlayer":"後手","hourlyStartMinute":15},
   "gameRecordFolderKey": "Shogi",
   "version": "1.0.1",
   "minimumGameOasisVersion": "4.6.0",
