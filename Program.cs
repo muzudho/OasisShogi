@@ -1,5 +1,6 @@
 using System.Text.Json;
 using GameOasis.Shared.GameRecords;
+using GameOasis.Shared.LocalApplications;
 
 const string localRecordReport = "reports/oasisshogi-local/record-folders.json";
 static bool ReportLocalFolders(string name, OasisShogi.LocalMatch.LocalMatchSettings settings) =>
@@ -14,6 +15,9 @@ try
         var entry=catalog.Register(Path.Combine(AppContext.BaseDirectory,"local-app.json"));
         Console.WriteLine($"Registered {entry.Title}: {catalog.StoragePath}");return 0;
     }
+    if (args is [EngineProtocolServiceRequest.Command, var protocolRequest])
+        return LocalApplicationEngineProtocolService.RunAsync(protocolRequest, LeagueEngineProtocol.Id, LeagueEngineProtocol.CheckAsync).GetAwaiter().GetResult();
+
     if (args is [GameOasis.Shared.LocalApplications.LeagueGameRequest.Command, var leagueJob])
         return GameOasis.Shared.LocalApplications.LocalLeague.RunMatch(leagueJob, LeagueMatchService.Play).GetAwaiter().GetResult();
 
