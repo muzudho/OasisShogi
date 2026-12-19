@@ -7,5 +7,6 @@
   <Project Path="OasisShogi.Tools.UsiEngineSwitch/OasisShogi.Tools.UsiEngineSwitch.csproj" />
   <Project Path="OasisShogi.Tests.GameOasis/OasisShogi.Tests.GameOasis.csproj" />
   <Project Path="OasisShogi.FormalAdapter.Csa/OasisShogi.FormalAdapter.Csa.csproj" />
+  <Project Path="OasisShogi.FormalAdapter.Kif/OasisShogi.FormalAdapter.Kif.csproj" />
   <Project Path="OasisShogi.FormalAdapter.Usi/OasisShogi.FormalAdapter.Usi.csproj" />
 </Solution>
