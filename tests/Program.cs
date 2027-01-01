@@ -1,6 +1,8 @@
 using System.Reflection;
 using OasisShogi.Rules;
 
+if(args is ["--setup-checks"]){void SetupCheck(bool ok,string label){if(!ok)throw new Exception(label);Console.WriteLine("PASS: "+label);}LocalMatchSetupChecks.Run(SetupCheck);await LocalMatchSetupChecks.Record(SetupCheck);return;}
+
 if(args is ["--local-checks"]){await LocalMatchChecks.Run((ok,label)=>{if(!ok)throw new Exception(label);Console.WriteLine("PASS: "+label);});return;}
 if(args is ["--local-fixture",var log,var fixtureMode])
 {

@@ -5,6 +5,10 @@ using GameOasis.Shared.LocalApplications;
 
 public sealed record LocalEngine(string Name="Oasis Random",string Executable="random",string Arguments="",string? WorkingDirectory=null,IReadOnlyDictionary<string,string>? Options=null,IReadOnlyList<string>? ConfirmedProtocols=null)
 {
+    public string? EntryId {get;init;}
+    public string? EntryName {get;init;}
+    public string? EngineName {get;init;}
+    public string? EngineId {get;init;}
     [System.Text.Json.Serialization.JsonIgnore] public bool CanUseUsi=>ConfirmedProtocols is not {Count:>0} || ConfirmedProtocols.Contains("USI",StringComparer.OrdinalIgnoreCase);
     public void Validate()
     {
@@ -20,8 +24,8 @@ public static class LocalApplicationPlayers
     {
         var engines=request.Engines.ToDictionary(e=>e.Id,StringComparer.Ordinal);var result=new List<LocalEngine>();
         foreach(var entry in request.Entries)
-            if(engines.TryGetValue(entry.EngineId,out var engine))result.Add(new(entry.Name+" / "+engine.Name,engine.Executable,engine.Arguments,engine.WorkingDirectory,entry.Options,engine.ConfirmedProtocols));
-        result.AddRange(request.Engines.Select(engine=>new LocalEngine(engine.Name,engine.Executable,engine.Arguments,engine.WorkingDirectory,null,engine.ConfirmedProtocols)));
+            if(engines.TryGetValue(entry.EngineId,out var engine))result.Add(new(entry.Name+" / "+engine.Name,engine.Executable,engine.Arguments,engine.WorkingDirectory,entry.Options,engine.ConfirmedProtocols){EntryId=entry.Id,EntryName=entry.Name,EngineName=engine.Name,EngineId=engine.Id});
+        result.AddRange(request.Engines.Select(engine=>new LocalEngine(engine.Name,engine.Executable,engine.Arguments,engine.WorkingDirectory,null,engine.ConfirmedProtocols){EngineName=engine.Name,EngineId=engine.Id}));
         return result;
     }
 }
@@ -31,8 +35,12 @@ public sealed record LocalMatchSettings
     public ShogiTournamentRule Rule {get;init;}=new();
     public LocalEngine Black {get;init;}=new();
     public LocalEngine White {get;init;}=new();
+    public string? BlackHandle {get;init;}
+    public string? WhiteHandle {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore] public string BlackDisplayName=>BlackHandle??Black.EntryName??Black.Name;
+    [System.Text.Json.Serialization.JsonIgnore] public string WhiteDisplayName=>WhiteHandle??White.EntryName??White.Name;
     public string? RecordDirectory {get;init;}
-    public void Validate(){if(SchemaVersion!=1 || Rule is null || Black is null || White is null)throw new FormatException("Invalid local match configuration.");Rule.Validate();Black.Validate();White.Validate();}
+    public void Validate(){if(SchemaVersion!=1 || Rule is null || Black is null || White is null)throw new FormatException("Invalid local match configuration.");Rule.Validate();Black.Validate();White.Validate();if(string.IsNullOrWhiteSpace(BlackDisplayName)||string.IsNullOrWhiteSpace(WhiteDisplayName))throw new FormatException("先手・後手のハンドルを入力してください。");}
     public static LocalMatchSettings Load(string path)
     {
         var settings=JsonSerializer.Deserialize<LocalMatchSettings>(File.ReadAllText(path),new JsonSerializerOptions(JsonSerializerDefaults.Web))??throw new FormatException("Empty local match configuration.");settings.Validate();

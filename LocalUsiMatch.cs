@@ -16,7 +16,7 @@ internal static class LocalUsiMatch
         using var transcript = OpenTranscript(folder);
         void Log(string side,string line){lock(transcript)transcript.WriteLine($"{DateTimeOffset.Now:O} {side} {line}");}
         var clock=new LocalMatchClock(settings.Rule);var moves=new List<string>();var decisions=new List<object>();
-        var record=BoardRecord.Create(null,[]) with{BlackPlayer=new(settings.Black.Name,settings.Rule.MainTimeSeconds,settings.Rule.MainTimeSeconds),WhitePlayer=new(settings.White.Name,settings.Rule.MainTimeSeconds,settings.Rule.MainTimeSeconds)};
+        var record=BoardRecord.Create(null,[]) with{BlackPlayer=new(settings.BlackDisplayName,settings.Rule.MainTimeSeconds,settings.Rule.MainTimeSeconds),WhitePlayer=new(settings.WhiteDisplayName,settings.Rule.MainTimeSeconds,settings.Rule.MainTimeSeconds)};
         object? engineMetadata=null;string? errorMessage=null;
         void Publish(bool? thinking=null,long elapsed=0)
         {
@@ -83,7 +83,7 @@ internal static class LocalUsiMatch
         var configuration=JsonSerializer.Serialize(new{version=1,moves,blackPlayer=record.BlackPlayer,whitePlayer=record.WhitePlayer,result=record.Result?.Code},json);
         const string game="io.github.muzudho.kifuwarabego2026.games.shogi";
         await WriteRecordFileAsync(Path.Combine(folder,"review.json"),JsonSerializer.Serialize(new{version=1,requestId="local-match",gameId=game,roomTypeId="review",playSpaceTypeId=new{value=game},configuration=new{mediaType="application/json",schemaId=game+".review-configuration.v1",content=configuration},initialPosition=(object?)null},json));
-        await WriteRecordFileAsync(Path.Combine(folder,"record.json"),JsonSerializer.Serialize(new{schemaVersion=1,kind="shogi-local-match",startedAt=started,endedAt=DateTimeOffset.Now,tournamentRule=settings.Rule,black=settings.Black.Name,white=settings.White.Name,engines=engineMetadata,moves,decisions,result=record.Result?.Code,error=errorMessage},json));
+        await WriteRecordFileAsync(Path.Combine(folder,"record.json"),JsonSerializer.Serialize(new{schemaVersion=1,kind="shogi-local-match",startedAt=started,endedAt=DateTimeOffset.Now,tournamentRule=settings.Rule,black=settings.BlackDisplayName,white=settings.WhiteDisplayName,engines=engineMetadata,moves,decisions,result=record.Result?.Code,error=errorMessage},json));
         saved?.Invoke(folder);Console.WriteLine($"{moves.Count} moves: {record.Result?.Caption}; saved: {folder}");return record;
     }
     private static StreamWriter OpenTranscript(string folder)

@@ -62,7 +62,7 @@ try
         {
             using(var setup=new ShogiLocalMatchSetupGame(settings,registeredEngines:lobbyEngines)){setup.Run();if(setup.Accepted is null)break;settings=setup.Accepted;}
             using var stop=new CancellationTokenSource();
-            using var match=new ShogiBoardGame(BoardRecord.Create(null,[]) with{BlackPlayer=new(settings.Black.Name),WhitePlayer=new(settings.White.Name)});
+            using var match=new ShogiBoardGame(BoardRecord.Create(null,[]) with{BlackPlayer=new(settings.BlackDisplayName),WhitePlayer=new(settings.WhiteDisplayName)});
             var matchSettings = settings;
             if (lobbyEngines is not null)
             {
