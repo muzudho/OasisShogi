@@ -8,9 +8,11 @@ internal static class LocalUsiMatch
     internal static string RecordRoot(LocalMatchSettings settings) => settings.RecordDirectory ??
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OasisShogi", "LocalMatch", "Records");
 
-    public static async Task<BoardRecord> Run(LocalMatchSettings settings,Action<BoardRecord>? progress=null,CancellationToken cancellation=default,Action<string>? saved=null,string? leagueRecordDirectory=null)
+    public static async Task<BoardRecord> Run(LocalMatchSettings settings,Action<BoardRecord>? progress=null,CancellationToken cancellation=default,Action<string>? saved=null,string? leagueRecordDirectory=null,Func<HumanMoveRequest,CancellationToken,Task<string>>? humanMove=null)
     {
-        settings.Validate();var started=DateTimeOffset.Now;
+        settings.Validate();
+        if((settings.Black.IsHuman||settings.White.IsHuman)&&humanMove is null)throw new FormatException("人間の対局には盤の入力画面が必要です。--headless はエンジン同士の対局で使用してください。");
+        var started=DateTimeOffset.Now;
         var root = RecordRoot(settings);
         var folder = leagueRecordDirectory ?? Path.Combine(root, started.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..6]);
         using var transcript = OpenTranscript(folder);
@@ -27,10 +29,11 @@ internal static class LocalUsiMatch
         try
         {
             LocalEngine B=settings.Black,W=settings.White;
-            await using var black=new UsiEngine(B.Executable,line=>Log("black",line),B.Arguments,B.WorkingDirectory,B.Options);
-            await using var white=new UsiEngine(W.Executable,line=>Log("white",line),W.Arguments,W.WorkingDirectory,W.Options);
-            await black.Initialize(cancellation);await white.Initialize(cancellation);
-            engineMetadata=new{black=new{black.Name,black.Author,options=B.Options},white=new{white.Name,white.Author,options=W.Options}};
+            await using var black=B.IsHuman?null:new UsiEngine(B.Executable,line=>Log("black",line),B.Arguments,B.WorkingDirectory,B.Options);
+            await using var white=W.IsHuman?null:new UsiEngine(W.Executable,line=>Log("white",line),W.Arguments,W.WorkingDirectory,W.Options);
+            if(black is not null)await black.Initialize(cancellation);
+            if(white is not null)await white.Initialize(cancellation);
+            engineMetadata=new{black=new{name=black?.Name??settings.BlackDisplayName,author=black?.Author??"",isHuman=B.IsHuman,options=B.Options},white=new{name=white?.Name??settings.WhiteDisplayName,author=white?.Author??"",isHuman=W.IsHuman,options=W.Options}};
             var position=Position.Start();var keys=new List<string>{Key(record.Frames[^1])};var checks=new List<bool>();Publish();
             while(record.Result is null)
             {
@@ -43,7 +46,9 @@ internal static class LocalUsiMatch
                 var watch=Stopwatch.StartNew();string move;
                 try
                 {
-                    var task=engine.ThinkPosition("startpos"+(moves.Count==0?"":" moves "+string.Join(' ',moves)),go,turn.Token,TimeSpan.FromMilliseconds(Math.Max(120000,budget+1000)));
+                    var task=engine is null?humanMove!(new HumanMoveRequest(blackTurn,moves.Count,legal.Select(m=>m.ToUsi()).ToArray()),turn.Token)
+                        :engine.ThinkPosition("startpos"+(moves.Count==0?"":" moves "+string.Join(' ',moves)),go,turn.Token,TimeSpan.FromMilliseconds(Math.Max(120000,budget+1000)));
+                    task=task.WaitAsync(turn.Token);
                     while(!task.IsCompleted)
                     {
                         await Task.WhenAny(task,Task.Delay(100,CancellationToken.None));
@@ -52,10 +57,11 @@ internal static class LocalUsiMatch
                     move=await task;
                 }
                 catch(OperationCanceledException) when(!cancellation.IsCancellationRequested)
-                {clock.CompleteMove(blackTurn,budget+1);record=record with{Result=new(blackTurn?"black-time-loss":"white-time-loss")};await engine.Send("stop");break;}
+                {clock.CompleteMove(blackTurn,budget+1);record=record with{Result=new(blackTurn?"black-time-loss":"white-time-loss")};if(engine is not null)await engine.Send("stop");break;}
                 var elapsed=watch.ElapsedMilliseconds;
                 if(elapsed>budget){clock.CompleteMove(blackTurn,elapsed);record=record with{Result=new(blackTurn?"black-time-loss":"white-time-loss")};break;}
-                decisions.Add(new{ply=moves.Count+1,side=blackTurn?"black":"white",move,elapsedMilliseconds=elapsed,go,analysis=engine.LastAnalysis});
+                decisions.Add(new{ply=moves.Count+1,side=blackTurn?"black":"white",move,elapsedMilliseconds=elapsed,go=engine is null?null:go,isHuman=engine is null,analysis=engine?.LastAnalysis??Array.Empty<UsiAnalysis>()});
+                if(engine is null)Log(blackTurn?"black":"white","human "+move);
                 if(move=="resign"){clock.CompleteMove(blackTurn,elapsed,false);record=record with{Result=new(blackTurn?"white-win":"black-win")};break;}
                 var candidates=legal.Where(m=>m.ToUsi()==move).ToArray();
                 if(candidates.Length!=1){clock.CompleteMove(blackTurn,elapsed,false);record=record with{Result=new(blackTurn?"black-illegal-loss":"white-illegal-loss")};break;}
@@ -73,7 +79,8 @@ internal static class LocalUsiMatch
                 Publish();
             }
             var outcome=record.Result!.Code switch{"black-win" or "white-illegal-loss" or "white-time-loss"=>"win","white-win" or "black-illegal-loss" or "black-time-loss"=>"lose",_=>"draw"};
-            await black.Send("gameover "+outcome);await white.Send("gameover "+(outcome=="win"?"lose":outcome=="lose"?"win":"draw"));
+            if(black is not null)await black.Send("gameover "+outcome);
+            if(white is not null)await white.Send("gameover "+(outcome=="win"?"lose":outcome=="lose"?"win":"draw"));
         }
         catch(OperationCanceledException) when(cancellation.IsCancellationRequested){record=record with{Result=new("interrupted")};}
         catch(Exception error) when(error is IOException or TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)

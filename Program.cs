@@ -8,6 +8,16 @@ static bool ReportLocalFolders(string name, OasisShogi.LocalMatch.LocalMatchSett
 
 try
 {
+    if(args is ["--human-ui-smoke",var humanScreenshots])
+    {
+        const string sfen="k8/9/4P4/9/9/9/9/9/4K4 b R 1";
+        var position=OasisShogi.Rules.Position.FromCommand(["sfen",..sfen.Split(' ')]);
+        var input=new OasisShogi.LocalMatch.HumanMoveSession();using var stop=new CancellationTokenSource();
+        var waiting=input.ReadAsync(new(true,0,position.LegalMoves().Select(m=>m.ToUsi()).ToArray()),stop.Token);
+        using var game=new ShogiBoardGame(BoardRecord.Create(sfen,[]) with{BlackPlayer=new("人間（操作確認）",600,600),WhitePlayer=new("相手（操作確認）",600,600)},humanMoves:input){HumanSmokeDirectory=humanScreenshots};
+        try{game.Run();}finally{stop.Cancel();try{waiting.GetAwaiter().GetResult();}catch(OperationCanceledException){}}
+        return 0;
+    }
     if(args is ["--register-with-game-oasis"] || args is ["--register-with-game-oasis","--data-directory",_])
     {
         var root=args.Length==3?Path.GetFullPath(args[2]):Environment.GetEnvironmentVariable("GAMEOASIS_DATA_DIRECTORY")??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"KifuwarabeGo2026");
@@ -62,7 +72,8 @@ try
         {
             using(var setup=new ShogiLocalMatchSetupGame(settings,registeredEngines:lobbyEngines)){setup.Run();if(setup.Accepted is null)break;settings=setup.Accepted;}
             using var stop=new CancellationTokenSource();
-            using var match=new ShogiBoardGame(BoardRecord.Create(null,[]) with{BlackPlayer=new(settings.BlackDisplayName),WhitePlayer=new(settings.WhiteDisplayName)});
+            var humanMoves=settings.Black.IsHuman||settings.White.IsHuman?new OasisShogi.LocalMatch.HumanMoveSession():null;
+            using var match=new ShogiBoardGame(BoardRecord.Create(null,[]) with{BlackPlayer=new(settings.BlackDisplayName),WhitePlayer=new(settings.WhiteDisplayName)},humanMoves:humanMoves);
             var matchSettings = settings;
             if (lobbyEngines is not null)
             {
@@ -71,7 +82,7 @@ try
                 if (storage.TryUsePrimary(out var primary)) matchSettings = settings with { RecordDirectory = primary };
                 GameRecordStorage.ReportUsedDirectory(roomId, LocalUsiMatch.RecordRoot(matchSettings));
             }
-            var task=Task.Run(()=>LocalUsiMatch.Run(matchSettings,match.ShowRecord,stop.Token));
+            var task=Task.Run(()=>LocalUsiMatch.Run(matchSettings,match.ShowRecord,stop.Token,humanMove:humanMoves is null?null:humanMoves.ReadAsync));
             try{match.Run();}finally{stop.Cancel();task.GetAwaiter().GetResult();}
         }
         return 0;

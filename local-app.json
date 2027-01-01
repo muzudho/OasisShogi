@@ -5,10 +5,10 @@
   "localLeagueGame": "Shogi",
   "localLeague": {"gameKey":"Shogi","displayName":"将棋","engineProtocol":"usi","firstPlayer":"先手","secondPlayer":"後手","hourlyStartMinute":15,"providesEngineProtocolCheck":true},
   "gameRecordFolderKey": "Shogi",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "minimumGameOasisVersion": "4.6.0",
   "id": "io.github.muzudho.oasisshogi.local-match",
   "title": "将棋ローカルマッチ",
-  "caption": "USIエンジンを選び、持ち時間を設定して対局",
+  "caption": "人間・USIエンジンを選び、持ち時間を設定して対局",
   "executable": "OasisShogi.exe"
 }

@@ -9,7 +9,7 @@ using Vector2 = Microsoft.Xna.Framework.Vector2;
 using Point = Microsoft.Xna.Framework.Point;
 using Drawing = System.Drawing;
 
-internal sealed class ShogiBoardGame : Game
+internal sealed partial class ShogiBoardGame : Game
 {
     private static readonly string[] ThemeNames = ["木のぬくもり", "夜景ガラス", "空と雲", "石造りの城", "大海原", "お花畑", "ジャングル", "雨", "流氷"];
     private int theme = Random.Shared.Next(ThemeNames.Length);
@@ -37,10 +37,11 @@ internal sealed class ShogiBoardGame : Game
     private ButtonState previousClick;
     private Rectangle[] navigation = [];
 
-    public ShogiBoardGame(BoardRecord record, Action? ready = null)
+    public ShogiBoardGame(BoardRecord record, Action? ready = null,OasisShogi.LocalMatch.HumanMoveSession? humanMoves=null)
     {
         this.record = record;
         this.ready = ready;
+        this.humanMoves=humanMoves;
         frame = record.Frames.Count - 1;
         _ = new GraphicsDeviceManager(this) { PreferredBackBufferWidth = 1100, PreferredBackBufferHeight = 860 };
         Window.Title = "OasisShogi";
@@ -83,12 +84,16 @@ internal sealed class ShogiBoardGame : Game
             record = updated;
             if (follow) frame = record.Frames.Count - 1;
         }
+        SynchronizeHumanTurn();
         var mouse = Mouse.GetState();
         if (IsActive && mouse.LeftButton == ButtonState.Pressed && previousClick == ButtonState.Released)
         {
-            if (themeButton.Contains(mouse.Position)) theme = (theme + 1) % ThemeNames.Length;
-            var action = Array.FindIndex(navigation, bounds => bounds.Contains(mouse.Position));
-            if (action >= 0) Seek(action switch { 0 => -frame, 1 => -1, 2 => 1, _ => record.Frames.Count - 1 - frame });
+            if(!HandleHumanClick(mouse.Position))
+            {
+                if (themeButton.Contains(mouse.Position)) theme = (theme + 1) % ThemeNames.Length;
+                var action = Array.FindIndex(navigation, bounds => bounds.Contains(mouse.Position));
+                if (action >= 0) Seek(action switch { 0 => -frame, 1 => -1, 2 => 1, _ => record.Frames.Count - 1 - frame });
+            }
         }
         previousClick = mouse.LeftButton;
         base.Update(time);
@@ -96,7 +101,11 @@ internal sealed class ShogiBoardGame : Game
 
     private void OnKeyDown(object? sender, InputKeyEventArgs input)
     {
-        if (input.Key == Keys.Escape) Exit();
+        if (input.Key == Keys.Escape)
+        {
+            if(humanMoves?.Pending is not null){humanPicker?.Clear();confirmHumanResign=false;return;}
+            Exit();
+        }
         if (input.Key == Keys.T) theme = (theme + 1) % ThemeNames.Length;
         Seek(input.Key switch
         {
@@ -123,6 +132,7 @@ internal sealed class ShogiBoardGame : Game
         var left = (width - edge) / 2;
         var top = 243 + Math.Max(0, (height - 330 - edge) / 2);
         var board = record.Frames[frame];
+        humanBoardBounds=new(left,top,edge,edge);humanCell=cell;humanHands.Clear();
 
         batch.Begin(samplerState: SamplerState.LinearClamp);
         DrawScenery(width, height);
@@ -152,6 +162,7 @@ internal sealed class ShogiBoardGame : Game
         DrawBoardSurface(new(left, top, edge, edge));
         if (board.LastMove is int last)
             Fill(new(left + last % 9 * cell, top + last / 9 * cell, cell, cell), Accent);
+        DrawHumanTargets();
         for (var index = 0; index <= 9; index++)
         {
             Fill(new(left + index * cell, top, 1, edge), GridColor);
@@ -174,8 +185,10 @@ internal sealed class ShogiBoardGame : Game
                 Math.Max(12, cell / 2), piece.Promoted ? new Color(156, 42, 34) : Ink, angle);
         }
         DrawNavigation(width, top + edge + 42);
+        DrawHumanControls(width);
         batch.End();
         base.Draw(time);
+        DrawHumanSmoke();
     }
 
     private void DrawHand(BoardFrame board, bool black, Rectangle bounds, int cell)
@@ -193,6 +206,12 @@ internal sealed class ShogiBoardGame : Game
             if (count == 0) continue;
             var center = new Vector2(bounds.X + cell * (index % 2 + 0.38f),
                 bounds.Y + cell * (index / 2 * 0.78f + 1.05f));
+            if(CanHumanMove && humanPicker!.Request.Sente==black)
+            {
+                var hit=new Rectangle((int)(center.X-cell*.36f),(int)(center.Y-cell*.36f),(int)(cell*.72f),(int)(cell*.72f));
+                humanHands[order[index]]=hit;
+                if(humanPicker.Drop==order[index])Fill(hit,Accent);
+            }
             var angle = black ? 0f : MathHelper.Pi;
             batch.Draw(pieceFace, center, null, Paper, angle,
                 new(pieceFace.Width / 2f, pieceFace.Height / 2f), cell * 0.60f / pieceFace.Height,

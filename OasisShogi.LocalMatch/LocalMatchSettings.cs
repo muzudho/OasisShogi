@@ -5,14 +5,19 @@ using GameOasis.Shared.LocalApplications;
 
 public sealed record LocalEngine(string Name="Oasis Random",string Executable="random",string Arguments="",string? WorkingDirectory=null,IReadOnlyDictionary<string,string>? Options=null,IReadOnlyList<string>? ConfirmedProtocols=null)
 {
+    public bool IsHuman {get;init;}
+    public static LocalEngine Human(string name="人間",string id="local-human")=>new(name,""){IsHuman=true,EntryId=id,EntryName=name,EngineName="人間"};
     public string? EntryId {get;init;}
     public string? EntryName {get;init;}
     public string? EngineName {get;init;}
     public string? EngineId {get;init;}
-    [System.Text.Json.Serialization.JsonIgnore] public bool CanUseUsi=>ConfirmedProtocols is not {Count:>0} || ConfirmedProtocols.Contains("USI",StringComparer.OrdinalIgnoreCase);
+    [System.Text.Json.Serialization.JsonIgnore] public bool CanUseUsi=>!IsHuman && (ConfirmedProtocols is not {Count:>0} || ConfirmedProtocols.Contains("USI",StringComparer.OrdinalIgnoreCase));
+    [System.Text.Json.Serialization.JsonIgnore] public bool CanSelect=>IsHuman||CanUseUsi;
     public void Validate()
     {
-        if(string.IsNullOrWhiteSpace(Name)||string.IsNullOrWhiteSpace(Executable))throw new FormatException("エンジンの名前と実行ファイルが必要です。");
+        if(string.IsNullOrWhiteSpace(Name))throw new FormatException("対局者の名前が必要です。");
+        if(IsHuman)return;
+        if(string.IsNullOrWhiteSpace(Executable))throw new FormatException("エンジンの実行ファイルが必要です。");
         if(!CanUseUsi)throw new FormatException("このエンジンは USI に対応することが確認されていません。");
         foreach(var pair in Options ?? new Dictionary<string,string>())if(string.IsNullOrWhiteSpace(pair.Key)||pair.Key.Any(char.IsControl)||pair.Value is null||pair.Value.Any(char.IsControl))throw new FormatException("Invalid USI option.");
     }
@@ -26,6 +31,7 @@ public static class LocalApplicationPlayers
         foreach(var entry in request.Entries)
             if(engines.TryGetValue(entry.EngineId,out var engine))result.Add(new(entry.Name+" / "+engine.Name,engine.Executable,engine.Arguments,engine.WorkingDirectory,entry.Options,engine.ConfirmedProtocols){EntryId=entry.Id,EntryName=entry.Name,EngineName=engine.Name,EngineId=engine.Id});
         result.AddRange(request.Engines.Select(engine=>new LocalEngine(engine.Name,engine.Executable,engine.Arguments,engine.WorkingDirectory,null,engine.ConfirmedProtocols){EngineName=engine.Name,EngineId=engine.Id}));
+        result.AddRange(request.HumanEntries.Select(entry=>LocalEngine.Human(entry.Name,entry.Id)));
         return result;
     }
 }
@@ -45,7 +51,7 @@ public sealed record LocalMatchSettings
     {
         var settings=JsonSerializer.Deserialize<LocalMatchSettings>(File.ReadAllText(path),new JsonSerializerOptions(JsonSerializerDefaults.Web))??throw new FormatException("Empty local match configuration.");settings.Validate();
         var folder=Path.GetDirectoryName(Path.GetFullPath(path))!;
-        LocalEngine Resolve(LocalEngine engine)=>engine with{Executable=engine.Executable=="random"?"random":Path.GetFullPath(engine.Executable,folder),WorkingDirectory=engine.WorkingDirectory is null?null:Path.GetFullPath(engine.WorkingDirectory,folder)};
+        LocalEngine Resolve(LocalEngine engine)=>engine.IsHuman?engine:engine with{Executable=engine.Executable=="random"?"random":Path.GetFullPath(engine.Executable,folder),WorkingDirectory=engine.WorkingDirectory is null?null:Path.GetFullPath(engine.WorkingDirectory,folder)};
         return settings with{Black=Resolve(settings.Black),White=Resolve(settings.White),RecordDirectory=settings.RecordDirectory is null?null:Path.GetFullPath(settings.RecordDirectory,folder)};
     }
 }

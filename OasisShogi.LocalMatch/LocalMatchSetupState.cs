@@ -8,7 +8,7 @@ public sealed class LocalMatchSetupState
     public LocalMatchSetupState(LocalMatchSettings settings,IEnumerable<LocalEngine>? candidates=null)
     {
         settings.Validate();Settings=settings;
-        Candidates=(candidates??[]).Concat([new LocalEngine(),settings.Black,settings.White]).Distinct().ToList();
+        Candidates=(candidates??[]).Concat([new LocalEngine(),settings.Black,settings.White,LocalEngine.Human()]).Distinct().ToList();
     }
     public string Handle(bool sente)=>sente?Settings.BlackDisplayName:Settings.WhiteDisplayName;
     public LocalEngine Player(bool sente)=>sente?Settings.Black:Settings.White;

@@ -133,9 +133,9 @@ internal sealed class ShogiLocalMatchSetupGame:Game
     private void OpenEngine(bool sente,bool entriesOnly=false)
     {
         var properties=new FormDefinition(1,"local-engine",[new("Entry","ENTRY","string"),new("Engine","ENGINE","string"),new("Executable","EXECUTABLE","string"),new("Arguments","ARGUMENTS","string"),new("Directory","DIRECTORY","string"),new("Options","OPTIONS","string")]);
-        var session=new EngineSelectorSession{Title=(sente?"SENTE":"GOTE")+(entriesOnly?" ENTRY (USI)":" ENGINE (USI)"),CanManage=false,InspectUnavailable=true};
-        var entries=engines.Select((engine,i)=>(engine,i)).Where(item=>entriesOnly?item.engine.EntryId is not null:item.engine.EntryId is null)
-            .Select(item=>new EngineSelectorEntry(item.i.ToString(),entriesOnly?item.engine.EntryName??item.engine.Name:item.engine.EngineName??item.engine.Name,item.engine.CanUseUsi?"USI: checked when starting":"USI unavailable (other protocol confirmed)",item.engine.CanUseUsi,properties,new Dictionary<string,string>{{"Entry",item.engine.EntryName??"-"},{"Engine",item.engine.EngineName??item.engine.Name},{"Executable",item.engine.Executable},{"Arguments",item.engine.Arguments},{"Directory",item.engine.WorkingDirectory??""},{"Options",string.Join(", ",(item.engine.Options??new Dictionary<string,string>()).Select(o=>o.Key+"="+o.Value))}})).ToArray();
+        var session=new EngineSelectorSession{Title=(sente?"SENTE":"GOTE")+(entriesOnly?" ENTRY":" ENGINE (USI)"),CanManage=false,InspectUnavailable=true};
+        var entries=engines.Select((engine,i)=>(engine,i)).Where(item=>entriesOnly?item.engine.EntryId is not null||item.engine.IsHuman:item.engine.EntryId is null&&!item.engine.IsHuman)
+            .Select(item=>new EngineSelectorEntry(item.i.ToString(),entriesOnly?item.engine.EntryName??item.engine.Name:item.engine.EngineName??item.engine.Name,item.engine.IsHuman?"HUMAN - move pieces on the board":item.engine.CanUseUsi?"USI: checked when starting":"USI unavailable (other protocol confirmed)",item.engine.CanSelect,properties,new Dictionary<string,string>{{"Entry",item.engine.EntryName??"-"},{"Engine",item.engine.IsHuman?"人間（盤上で操作）":item.engine.EngineName??item.engine.Name},{"Executable",item.engine.Executable},{"Arguments",item.engine.Arguments},{"Directory",item.engine.WorkingDirectory??""},{"Options",string.Join(", ",(item.engine.Options??new Dictionary<string,string>()).Select(o=>o.Key+"="+o.Value))}})).ToArray();
         if(entries.Length==0){message="登録エントリーがありません。ゲームオアシスでエントリーを登録するか、ENGINE 欄から直接選択してください。";return;}
         var current=Array.FindIndex(entries,e=>engines[int.Parse(e.Id)]==setup.Player(sente));
         session.InUseIndex=current;
@@ -209,12 +209,18 @@ internal sealed class ShogiLocalMatchSetupGame:Game
         for(var slot=0;slot<EngineSelectorSession.PageSize;slot++)
         {
             var index=session.Page*EngineSelectorSession.PageSize+slot;if(index>=session.Entries.Count)break;
-            var item=session.Entries[index];if(!item.DisplayName.Any(c=>c>127))continue;
+            var item=session.Entries[index];var human=engines[int.Parse(item.Id)].IsHuman;
             var row=EngineSelectorScreen.Row(slot);var inUse=index==session.InUseIndex;
             var hovered=(item.CanSelect||session.InspectUnavailable)&&row.Contains(mouse);
             var bounds=new Rectangle(row.X+86,row.Y+6,row.Width-(inUse?196:106),30);
-            draw.FillRectangle(bounds,inUse?new Color(38,103,86):hovered?new Color(43,52,62):item.CanSelect?new Color(24,31,37):new Color(27,28,31));
-            draw.DrawDynamicText(item.DisplayName,bounds,item.CanSelect?Color.White:new Color(145,145,145),.5f);
+            var fill=inUse?new Color(38,103,86):hovered?new Color(43,52,62):item.CanSelect?new Color(24,31,37):new Color(27,28,31);
+            if(item.DisplayName.Any(c=>c>127)){draw.FillRectangle(bounds,fill);draw.DrawDynamicText(item.DisplayName,bounds,item.CanSelect?Color.White:new Color(145,145,145),.5f);}
+            if(human)
+            {
+                draw.FillRectangle(new(row.X+55,row.Y+7,29,31),fill);
+                draw.DrawCircle(new(row.X+69,row.Y+15),5,new Color(177,225,211));
+                draw.FillRoundedRectangle(new(row.X+61,row.Y+22,16,13),4,new Color(177,225,211));
+            }
         }
     }
     private static string FormatTime(int seconds)=>$"{seconds/60:00}:{seconds%60:00}";
@@ -253,7 +259,7 @@ internal sealed class ShogiLocalMatchSetupGame:Game
         Text(sente?"▲先手":"▽後手",new(bounds.X+18,bounds.Y+15,128,38),.49f);
         Text("ENGINE",new(bounds.X+18,bounds.Y+61,120,27),.28f);
         DrawChoice(ShogiLocalMatchSetupLayout.Entry(sente),player.EntryName??"未選択（エンジン直接指定）",mouse);
-        DrawChoice(ShogiLocalMatchSetupLayout.Engine(sente),player.EngineName??player.Name,mouse);
+        DrawChoice(ShogiLocalMatchSetupLayout.Engine(sente),player.IsHuman?"人間（盤上で操作）":player.EngineName??player.Name,mouse);
         Text("HANDLE",new(bounds.X+18,bounds.Y+118,125,32),.36f);
         DrawHandle(sente,mouse);
     }

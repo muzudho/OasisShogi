@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "black": { "name": "人間", "isHuman": true },
+  "blackHandle": "あなたの名前",
+  "white": { "name": "Oasis Random", "executable": "random" },
+  "rule": {
+    "id": "human-practice",
+    "displayName": "人間との練習対局",
+    "mainTimeSeconds": 600,
+    "byoyomiSeconds": 10,
+    "incrementSeconds": 0,
+    "moveLimit": 512
+  }
+}
